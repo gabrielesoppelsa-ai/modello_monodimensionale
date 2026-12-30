@@ -1,12 +1,15 @@
 import http.client
 import json
+import math
 import threading
 import unittest
 
-from maschera import calculate, create_server, parse_points
+from maschera import calculate, calculate_flow, create_server, parse_manning_values, parse_points
 
 
 POINTS_TEXT = "-5.5, 3.0\n0.0, 0.0\n5.5, 0.0\n9.5, 3.0"
+MANNING_TEXT = "0.035\n0.025\n0.035"
+FRICTION_SLOPE = "0.0005"
 
 
 class TestInputMaschera(unittest.TestCase):
@@ -39,6 +42,49 @@ class TestInputMaschera(unittest.TestCase):
     def test_calculate_rifiuta_livello_oltre_la_sezione(self):
         with self.assertRaises(ValueError):
             calculate(POINTS_TEXT, 3.5)
+
+    def test_parse_manning_values(self):
+        self.assertEqual(parse_manning_values("0.035, 0.025; 0.035"), [0.035, 0.025, 0.035])
+        for text in ("", "0.035, -0.025", "0.035, nan", "0.035, abc"):
+            with self.subTest(text=text):
+                with self.assertRaises(ValueError):
+                    parse_manning_values(text)
+
+    def test_calculate_flow_einstein_banks(self):
+        result = calculate_flow(POINTS_TEXT, "2.5", MANNING_TEXT, FRICTION_SLOPE)
+        perimeters = result["portion_perimeters"]
+        manning_values = [0.035, 0.025, 0.035]
+        expected_n = math.sqrt(
+            sum(p * n**2 for p, n in zip(perimeters, manning_values))
+            / result["wet_perimeter"]
+        )
+        expected_q = (
+            result["area"]
+            / expected_n
+            * result["hydraulic_radius"] ** (2.0 / 3.0)
+            * math.sqrt(0.0005)
+        )
+        self.assertAlmostEqual(result["equivalent_manning_n"], expected_n)
+        self.assertAlmostEqual(result["discharge"], expected_q)
+        self.assertAlmostEqual(result["discharge"], 22.72331399326511)
+        self.assertAlmostEqual(result["velocity"], expected_q / result["area"])
+        self.assertAlmostEqual(result["conveyance"], expected_q / math.sqrt(0.0005))
+
+    def test_calculate_flow_sezione_asciutta(self):
+        result = calculate_flow(POINTS_TEXT, "-0.5", MANNING_TEXT, FRICTION_SLOPE)
+        self.assertTrue(result["is_dry"])
+        self.assertIsNone(result["equivalent_manning_n"])
+        self.assertEqual(result["discharge"], 0.0)
+        self.assertEqual(result["velocity"], 0.0)
+        self.assertEqual(result["conveyance"], 0.0)
+
+    def test_calculate_flow_input_non_validi(self):
+        with self.assertRaises(ValueError):
+            calculate_flow(POINTS_TEXT, "2.5", "0.035, 0.025", FRICTION_SLOPE)
+        with self.assertRaises(ValueError):
+            calculate_flow(POINTS_TEXT, "2.5", MANNING_TEXT, "-0.0005")
+        with self.assertRaises(ValueError):
+            calculate_flow(POINTS_TEXT, "2.5", "0.035, 0, 0.035", FRICTION_SLOPE)
 
 
 class TestServerMaschera(unittest.TestCase):
@@ -89,6 +135,39 @@ class TestServerMaschera(unittest.TestCase):
         result = json.loads(body)
         self.assertAlmostEqual(result["area"], 17.333333333333336)
         self.assertEqual(len(result["points"]), 4)
+
+    def test_api_calcola_portata(self):
+        status, _, body = self.request(
+            "POST",
+            "/api/calcola",
+            {
+                "points_text": POINTS_TEXT,
+                "level": "2.5",
+                "manning_text": MANNING_TEXT,
+                "friction_slope": FRICTION_SLOPE,
+            },
+        )
+        self.assertEqual(status, 200)
+        result = json.loads(body)
+        self.assertAlmostEqual(result["area"], 23.645833333333332)
+        self.assertAlmostEqual(result["equivalent_manning_n"], 0.031675500133112815)
+        self.assertAlmostEqual(result["conveyance"], 1016.2174952602596)
+        self.assertAlmostEqual(result["discharge"], 22.72331399326511)
+        self.assertAlmostEqual(result["velocity"], 0.9609859662350002)
+
+    def test_api_rifiuta_numero_di_coefficienti_non_valido(self):
+        status, _, body = self.request(
+            "POST",
+            "/api/calcola",
+            {
+                "points_text": POINTS_TEXT,
+                "level": "2.5",
+                "manning_text": "0.035, 0.025",
+                "friction_slope": FRICTION_SLOPE,
+            },
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("Servono 3 coefficienti", json.loads(body)["errore"])
 
     def test_api_restituisce_errori_leggibili(self):
         status, _, body = self.request(

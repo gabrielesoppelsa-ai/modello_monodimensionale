@@ -1,4 +1,4 @@
-"""Maschera web locale per il calcolo geometrico delle sezioni."""
+"""Maschera web locale per geometria e portata delle sezioni."""
 
 import argparse
 import json
@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Tuple
 from urllib.parse import urlsplit
 
 from geometry import CrossSection
+from roughness import Roughness
 
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
@@ -92,6 +93,90 @@ def calculate(points_text: str, level_value: Any) -> Dict[str, Any]:
     }
 
 
+def parse_manning_values(text: str) -> List[float]:
+    """Legge i coefficienti di Manning separati da virgole o spazi."""
+    if not isinstance(text, str):
+        raise ValueError("I coefficienti di Manning devono essere forniti come testo")
+    parts = [part for part in re.split(r"[\s,;]+", text.strip()) if part]
+    if not parts:
+        raise ValueError("Inserisci un coefficiente di Manning per porzione")
+    values: List[float] = []
+    for index, part in enumerate(parts, start=1):
+        try:
+            value = float(part)
+        except ValueError:
+            raise ValueError(
+                f"Il coefficiente di Manning {index} non è un numero valido"
+            ) from None
+        if not math.isfinite(value) or value <= 0.0:
+            raise ValueError(
+                f"Il coefficiente di Manning {index} deve essere finito e maggiore di zero"
+            )
+        values.append(value)
+    return values
+
+
+def parse_friction_slope(value: Any) -> float:
+    """Converte la cadente di attrito in un numero finito non negativo."""
+    if value is None or isinstance(value, bool):
+        raise ValueError("Inserisci la cadente di attrito S_f")
+    try:
+        slope = float(value)
+    except (TypeError, ValueError):
+        raise ValueError("La cadente S_f deve essere un numero valido") from None
+    if not math.isfinite(slope) or slope < 0.0:
+        raise ValueError("La cadente S_f deve essere finita e non negativa")
+    return slope
+
+
+def calculate_flow(
+    points_text: str,
+    level_value: Any,
+    manning_text: str,
+    friction_slope_value: Any,
+) -> Dict[str, Any]:
+    """Calcola geometria e portata uniforme con scabrezza di Einstein-Banks."""
+    result = calculate(points_text, level_value)
+    manning_values = parse_manning_values(manning_text)
+    friction_slope = parse_friction_slope(friction_slope_value)
+    perimeters = result["portion_perimeters"]
+    if len(manning_values) != len(perimeters):
+        raise ValueError(
+            f"Servono {len(perimeters)} coefficienti di Manning, "
+            f"uno per porzione; ricevuti {len(manning_values)}"
+        )
+
+    result["manning_values"] = manning_values
+    result["friction_slope"] = friction_slope
+    if result["is_dry"]:
+        result.update(
+            {
+                "equivalent_manning_n": None,
+                "conveyance": 0.0,
+                "discharge": 0.0,
+                "velocity": 0.0,
+            }
+        )
+        return result
+
+    roughness = Roughness.from_einstein(perimeters, manning_values)
+    conveyance = roughness.conveyance(
+        result["area"], result["hydraulic_radius"]
+    )
+    discharge = roughness.discharge(
+        result["area"], result["hydraulic_radius"], friction_slope
+    )
+    result.update(
+        {
+            "equivalent_manning_n": roughness.manning_n,
+            "conveyance": conveyance,
+            "discharge": discharge,
+            "velocity": discharge / result["area"],
+        }
+    )
+    return result
+
+
 class MascheraHandler(BaseHTTPRequestHandler):
     """Serve solo le risorse della maschera e l'API di calcolo locale."""
 
@@ -171,10 +256,18 @@ class MascheraHandler(BaseHTTPRequestHandler):
             self._send_json(400, {"errore": "Il JSON deve essere un oggetto"})
             return
         try:
-            result = calculate(
-                payload.get("points_text", ""),
-                payload.get("level", ""),
-            )
+            if "manning_text" in payload or "friction_slope" in payload:
+                result = calculate_flow(
+                    payload.get("points_text", ""),
+                    payload.get("level", ""),
+                    payload.get("manning_text", ""),
+                    payload.get("friction_slope", ""),
+                )
+            else:
+                result = calculate(
+                    payload.get("points_text", ""),
+                    payload.get("level", ""),
+                )
         except (ValueError, RuntimeError) as exc:
             self._send_json(400, {"errore": str(exc)})
             return

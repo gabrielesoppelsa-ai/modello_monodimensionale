@@ -4,6 +4,8 @@
   const form = document.getElementById("form-calcolo");
   const pointsInput = document.getElementById("punti");
   const levelInput = document.getElementById("livello");
+  const manningInput = document.getElementById("manning");
+  const frictionSlopeInput = document.getElementById("friction_slope");
   const button = document.getElementById("calcola");
   const errorBox = document.getElementById("errore");
   const results = document.getElementById("risultati");
@@ -11,6 +13,10 @@
 
   function formatNumber(value) {
     return Number(value).toFixed(6);
+  }
+
+  function formatCoefficient(value) {
+    return Number(value).toFixed(9);
   }
 
   function formatAxis(value) {
@@ -39,6 +45,18 @@
       data.surface_spans.forEach((span, index) => {
         lines.push(`  Specchio ${index + 1}: x = ${formatNumber(span[0])} → ${formatNumber(span[1])} m`);
       });
+    }
+    if (data.discharge !== undefined) {
+      lines.push(
+        "",
+        "Moto uniforme:",
+        `  Cadente di attrito S_f: ${formatNumber(data.friction_slope)} m/m`,
+        `  Coefficienti n inseriti: ${data.manning_values.map(formatCoefficient).join(", ")}`,
+        `  n equivalente Einstein–Banks: ${data.equivalent_manning_n === null ? "non calcolabile (sezione asciutta)" : formatCoefficient(data.equivalent_manning_n)}`,
+        `  Convoglianza K: ${formatNumber(data.conveyance)} m³/s`,
+        `  Portata Q: ${formatNumber(data.discharge)} m³/s`,
+        `  Velocità media V: ${formatNumber(data.velocity)} m/s`
+      );
     }
     results.textContent = lines.join("\n");
   }
@@ -165,7 +183,9 @@
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({
           points_text: pointsInput.value,
-          level: levelInput.value
+          level: levelInput.value,
+          manning_text: manningInput.value,
+          friction_slope: frictionSlopeInput.value
         })
       });
       let data;

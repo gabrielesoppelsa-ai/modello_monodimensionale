@@ -3,15 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Modello monodimensionale - Geometria della sezione</title>
+  <title>Modello monodimensionale - Geometria e portata</title>
   <link rel="stylesheet" href="/maschera.css">
   <script src="/maschera.js" defer></script>
 </head>
 <body>
   <main class="contenitore">
     <header>
-      <h1>Geometria della sezione trasversale</h1>
-      <p>Maschera locale del modello monodimensionale &mdash; primo step: sola geometria.</p>
+      <h1>Sezione trasversale e portata in moto uniforme</h1>
+      <p>Maschera locale del modello monodimensionale &mdash; geometria e calcolo della portata.</p>
     </header>
     <div class="griglia">
       <section class="pannello" aria-labelledby="titolo-input">
@@ -24,7 +24,15 @@
 9.5, 3.0</textarea>
           <p class="aiuto">Un punto per riga, con il punto decimale. Servono da 3 a 10 punti ordinati da sinistra a destra; le ascisse x non devono diminuire.</p>
           <label for="livello">Quota del pelo libero H (m)</label>
-          <input id="livello" name="livello" type="number" step="any" value="2.0" required>
+          <input id="livello" name="livello" type="number" step="any" value="2.5" required>
+          <label for="manning">Coefficienti di Manning n (uno per porzione)</label>
+          <textarea id="manning" name="manning" rows="3" required spellcheck="false">0.035
+0.025
+0.035</textarea>
+          <p class="aiuto">Un valore per ogni segmento tra punti consecutivi, nello stesso ordine dei punti. Nell'esempio: sponda sinistra, fondo, sponda destra. Valori didattici modificabili; separali con virgole o vai a capo. Il numero di coefficienti deve essere uguale al numero di segmenti (punti meno uno).</p>
+          <label for="friction_slope">Cadente di attrito S_f (m/m)</label>
+          <input id="friction_slope" name="friction_slope" type="number" step="any" min="0" value="0.0005" required>
+          <p class="aiuto">Per il moto uniforme usarla come cadente di attrito; il valore 0.0005 è didattico e modificabile.</p>
           <button id="calcola" type="submit">Calcola</button>
         </form>
         <p id="errore" class="errore" role="alert" hidden></p>
