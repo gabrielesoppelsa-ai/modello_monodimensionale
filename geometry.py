@@ -14,7 +14,8 @@ portion_perimeters contiene il perimetro bagnato di ciascun segmento,
 nello stesso ordine delle coppie di punti consecutivi: l'elemento i si
 riferisce al tratto dal punto i al punto i+1 ed e' nullo se il tratto e'
 asciutto. Questi valori permettono di assegnare una scabrezza diversa a
-ogni porzione del contorno.
+ogni porzione del contorno. surface_spans contiene le coppie di ascisse
+che delimitano gli specchi d'acqua, utili per disegnarli.
 
 Convezioni sui casi degeneri (pelo libero esattamente radente a un vertice):
 - livello che tocca un vertice interno: convenzione "appena sommerso";
@@ -40,6 +41,7 @@ class WetGeometry:
     top_width: float
     max_depth: float
     portion_perimeters: Tuple[float, ...] = ()
+    surface_spans: Tuple[Tuple[float, float], ...] = ()
 
     @property
     def hydraulic_depth(self) -> float:
@@ -165,10 +167,11 @@ class CrossSection:
                 "controllare la sezione"
             )
         crossings.sort()
-        top_width = sum(
-            crossings[i + 1] - crossings[i]
+        surface_spans = tuple(
+            (crossings[i], crossings[i + 1])
             for i in range(0, len(crossings), 2)
         )
+        top_width = sum(end - start for start, end in surface_spans)
 
         max_depth = level - z_min
         radius = area / perimeter if perimeter > 0 else 0.0
@@ -180,4 +183,5 @@ class CrossSection:
             top_width=top_width,
             max_depth=max_depth,
             portion_perimeters=tuple(portion_perimeters),
+            surface_spans=surface_spans,
         )

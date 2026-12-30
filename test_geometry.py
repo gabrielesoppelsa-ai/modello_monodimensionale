@@ -75,6 +75,7 @@ class TestCrossSection(unittest.TestCase):
         self.assertAlmostEqual(g.area, 12.0)
         self.assertAlmostEqual(g.wet_perimeter, 14.0)
         self.assertAlmostEqual(g.top_width, 6.0)
+        self.assertEqual(g.surface_spans, ((2.0, 5.0), (6.0, 9.0)))
 
     def test_sezione_asciutta(self):
         s = CrossSection([(-4.5, 3), (0, 0), (5, 0), (9.5, 3)])
@@ -83,6 +84,7 @@ class TestCrossSection(unittest.TestCase):
         self.assertEqual(g.area, 0.0)
         self.assertEqual(g.top_width, 0.0)
         self.assertEqual(g.portion_perimeters, (0.0, 0.0, 0.0))
+        self.assertEqual(g.surface_spans, ())
 
     def test_geometry_at_depth(self):
         s = CrossSection([(-4.5, 3), (0, 0), (5, 0), (9.5, 3)])

@@ -1,0 +1,125 @@
+import http.client
+import json
+import threading
+import unittest
+
+from maschera import calculate, create_server, parse_points
+
+
+POINTS_TEXT = "-5.5, 3.0\n0.0, 0.0\n5.5, 0.0\n9.5, 3.0"
+
+
+class TestInputMaschera(unittest.TestCase):
+    def test_parse_points_accetta_parentesi_e_righe_vuote(self):
+        points = parse_points("(-5.5, 3.0)\n\n(0.0; 0.0)\n5.5 0.0\n9.5, 3.0")
+        self.assertEqual(points, [(-5.5, 3.0), (0.0, 0.0), (5.5, 0.0), (9.5, 3.0)])
+
+    def test_parse_points_rifiuta_input_non_validi(self):
+        for text in ("", "1, 2, 3", "a, 2", "1, nan", "1"):
+            with self.subTest(text=text):
+                with self.assertRaises(ValueError):
+                    parse_points(text)
+
+    def test_calculate_usa_i_dati_dell_utente(self):
+        result = calculate(POINTS_TEXT, "2.0")
+        self.assertAlmostEqual(result["area"], 17.333333333333336)
+        self.assertAlmostEqual(result["wet_perimeter"], 13.009988028713888)
+        self.assertAlmostEqual(result["hydraulic_radius"], 1.3323097065944676)
+        self.assertAlmostEqual(result["top_width"], 11.833333333333332)
+        self.assertEqual(len(result["surface_spans"]), 1)
+        self.assertAlmostEqual(result["surface_spans"][0][0], -3.666666666666667)
+        self.assertAlmostEqual(result["surface_spans"][0][1], 8.166666666666666)
+
+    def test_calculate_gestisce_sezione_asciutta(self):
+        result = calculate(POINTS_TEXT, -0.5)
+        self.assertTrue(result["is_dry"])
+        self.assertEqual(result["area"], 0.0)
+        self.assertEqual(result["surface_spans"], [])
+
+    def test_calculate_rifiuta_livello_oltre_la_sezione(self):
+        with self.assertRaises(ValueError):
+            calculate(POINTS_TEXT, 3.5)
+
+
+class TestServerMaschera(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = create_server(0)
+        cls.port = cls.server.server_address[1]
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join(timeout=5)
+
+    def request(self, method, path, payload=None, headers=None):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        body = None if payload is None else json.dumps(payload).encode("utf-8")
+        request_headers = dict(headers or {})
+        if body is not None:
+            request_headers.setdefault("Content-Type", "application/json")
+        connection.request(method, path, body=body, headers=request_headers)
+        response = connection.getresponse()
+        response_body = response.read()
+        result = (response.status, dict(response.getheaders()), response_body)
+        connection.close()
+        return result
+
+    def test_server_ascolta_solo_su_loopback(self):
+        self.assertEqual(self.server.server_address[0], "127.0.0.1")
+
+    def test_pagina_e_risorse_statiche(self):
+        for path, marker in (("/", b"form-calcolo"), ("/maschera.css", b".contenitore"), ("/maschera.js", b"drawSection")):
+            with self.subTest(path=path):
+                status, headers, body = self.request("GET", path)
+                self.assertEqual(status, 200)
+                self.assertIn(marker, body)
+                self.assertIn("Content-Security-Policy", headers)
+
+    def test_api_calcola(self):
+        status, _, body = self.request(
+            "POST",
+            "/api/calcola",
+            {"points_text": POINTS_TEXT, "level": "2.0"},
+        )
+        self.assertEqual(status, 200)
+        result = json.loads(body)
+        self.assertAlmostEqual(result["area"], 17.333333333333336)
+        self.assertEqual(len(result["points"]), 4)
+
+    def test_api_restituisce_errori_leggibili(self):
+        status, _, body = self.request(
+            "POST",
+            "/api/calcola",
+            {"points_text": "1, 2", "level": "2.0"},
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("errore", json.loads(body))
+
+    def test_api_rifiuta_json_non_valido(self):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        connection.request(
+            "POST",
+            "/api/calcola",
+            body=b"non json",
+            headers={"Content-Type": "application/json"},
+        )
+        response = connection.getresponse()
+        response.read()
+        self.assertEqual(response.status, 400)
+        connection.close()
+
+    def test_host_non_consentito(self):
+        status, _, _ = self.request("GET", "/", headers={"Host": "example.com"})
+        self.assertEqual(status, 403)
+
+    def test_risorsa_inesistente(self):
+        status, _, _ = self.request("GET", "/non-esiste")
+        self.assertEqual(status, 404)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

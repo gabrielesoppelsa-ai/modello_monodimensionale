@@ -1,0 +1,157 @@
+:root {
+  color-scheme: light;
+  font-family: Arial, sans-serif;
+  color: #172033;
+  background: #f3f6fa;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+.contenitore {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 24px;
+}
+
+header {
+  margin-bottom: 20px;
+}
+
+h1 {
+  margin: 0 0 8px;
+  font-size: 1.65rem;
+}
+
+h2 {
+  margin-top: 0;
+  font-size: 1.15rem;
+}
+
+.griglia {
+  display: grid;
+  grid-template-columns: minmax(300px, 0.8fr) minmax(300px, 1.2fr);
+  gap: 18px;
+}
+
+.pannello {
+  background: #ffffff;
+  border: 1px solid #d7e0eb;
+  border-radius: 10px;
+  padding: 18px;
+  box-shadow: 0 2px 8px rgba(23, 32, 51, 0.06);
+}
+
+label {
+  display: block;
+  margin: 12px 0 6px;
+  font-weight: bold;
+}
+
+textarea,
+input {
+  width: 100%;
+  border: 1px solid #9aaabc;
+  border-radius: 6px;
+  padding: 9px;
+  font: 1rem monospace;
+  background: #ffffff;
+  color: #172033;
+}
+
+textarea {
+  resize: vertical;
+}
+
+button {
+  margin-top: 16px;
+  border: 0;
+  border-radius: 6px;
+  padding: 10px 22px;
+  background: #176b87;
+  color: #ffffff;
+  font-size: 1rem;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+button:hover {
+  background: #10566d;
+}
+
+button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.aiuto,
+.nota,
+.legenda {
+  color: #526175;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+.nota {
+  margin-bottom: 0;
+}
+
+.errore {
+  padding: 10px;
+  border-radius: 6px;
+  background: #fff0f0;
+  color: #a31313;
+  font-weight: bold;
+  white-space: pre-wrap;
+}
+
+#risultati {
+  min-height: 260px;
+  margin: 0;
+  white-space: pre-wrap;
+  font: 0.95rem/1.55 monospace;
+}
+
+.disegno {
+  margin-top: 18px;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid #d7e0eb;
+  border-radius: 6px;
+  background: #ffffff;
+}
+
+.linea-terreno,
+.linea-acqua {
+  display: inline-block;
+  width: 28px;
+  height: 4px;
+  vertical-align: middle;
+}
+
+.linea-terreno {
+  background: #172033;
+}
+
+.linea-acqua {
+  background: #0284c7;
+}
+
+@media (max-width: 760px) {
+  .contenitore {
+    padding: 12px;
+  }
+
+  .griglia {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Modello monodimensionale - Geometria della sezione</title>
+  <link rel="stylesheet" href="/maschera.css">
+  <script src="/maschera.js" defer></script>
+</head>
+<body>
+  <main class="contenitore">
+    <header>
+      <h1>Geometria della sezione trasversale</h1>
+      <p>Maschera locale del modello monodimensionale &mdash; primo step: sola geometria.</p>
+    </header>
+    <div class="griglia">
+      <section class="pannello" aria-labelledby="titolo-input">
+        <h2 id="titolo-input">Dati di input</h2>
+        <form id="form-calcolo">
+          <label for="punti">Punti della sezione (x, z), in metri</label>
+          <textarea id="punti" name="punti" rows="9" required spellcheck="false">-5.5, 3.0
+0.0, 0.0
+5.5, 0.0
+9.5, 3.0</textarea>
+          <p class="aiuto">Un punto per riga, con il punto decimale. Servono da 3 a 10 punti ordinati da sinistra a destra; le ascisse x non devono diminuire.</p>
+          <label for="livello">Quota del pelo libero H (m)</label>
+          <input id="livello" name="livello" type="number" step="any" value="2.0" required>
+          <button id="calcola" type="submit">Calcola</button>
+        </form>
+        <p id="errore" class="errore" role="alert" hidden></p>
+        <p class="nota">Il server ascolta soltanto su 127.0.0.1. Nessun dato viene inviato a servizi remoti.</p>
+      </section>
+      <section class="pannello" aria-labelledby="titolo-risultati">
+        <h2 id="titolo-risultati">Risultati</h2>
+        <pre id="risultati" aria-live="polite">Premi Calcola per elaborare la sezione.</pre>
+      </section>
+    </div>
+    <section class="pannello disegno" aria-labelledby="titolo-disegno">
+      <h2 id="titolo-disegno">Sezione e pelo libero</h2>
+      <p class="legenda"><span class="linea-terreno"></span> contorno &nbsp; <span class="linea-acqua"></span> pelo libero</p>
+      <canvas id="sezione" width="960" height="540" role="img" aria-label="Disegno della sezione trasversale e del pelo libero">
+        Il browser non supporta il disegno della sezione.
+      </canvas>
+    </section>
+  </main>
+</body>
+</html>
