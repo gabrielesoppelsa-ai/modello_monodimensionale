@@ -3,19 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Modello monodimensionale - Geometria e portata</title>
+  <title>Modello monodimensionale - Sezioni e profili</title>
   <link rel="stylesheet" href="/maschera.css">
   <script src="/maschera.js" defer></script>
 </head>
 <body>
   <main class="contenitore">
     <header>
-      <h1>Sezione trasversale e portata in moto uniforme</h1>
-      <p>Maschera locale del modello monodimensionale &mdash; geometria e calcolo della portata.</p>
+      <h1>Modello monodimensionale: sezione e profilo di rigurgito</h1>
+      <p>Maschera locale &mdash; geometria, moto uniforme e moto permanentemente variato subcritico.</p>
     </header>
     <div class="griglia">
       <section class="pannello" aria-labelledby="titolo-input">
-        <h2 id="titolo-input">Dati di input</h2>
+        <h2 id="titolo-input">Sezione trasversale e moto uniforme</h2>
         <form id="form-calcolo">
           <label for="punti">Punti della sezione (x, z), in metri</label>
           <textarea id="punti" name="punti" rows="9" required spellcheck="false">-5.5, 3.0
@@ -33,14 +33,14 @@
           <label for="friction_slope">Cadente di attrito S_f (m/m)</label>
           <input id="friction_slope" name="friction_slope" type="number" step="any" min="0" value="0.0005" required>
           <p class="aiuto">Per il moto uniforme usarla come cadente di attrito; il valore 0.0005 è didattico e modificabile.</p>
-          <button id="calcola" type="submit">Calcola</button>
+          <button id="calcola" type="submit">Calcola sezione</button>
         </form>
         <p id="errore" class="errore" role="alert" hidden></p>
         <p class="nota">Il server ascolta soltanto su 127.0.0.1. Nessun dato viene inviato a servizi remoti.</p>
       </section>
       <section class="pannello" aria-labelledby="titolo-risultati">
-        <h2 id="titolo-risultati">Risultati</h2>
-        <pre id="risultati" aria-live="polite">Premi Calcola per elaborare la sezione.</pre>
+        <h2 id="titolo-risultati">Risultati della sezione</h2>
+        <pre id="risultati" aria-live="polite">Premi Calcola sezione per elaborare la sezione.</pre>
       </section>
     </div>
     <section class="pannello disegno" aria-labelledby="titolo-disegno">
@@ -48,6 +48,47 @@
       <p class="legenda"><span class="linea-terreno"></span> contorno &nbsp; <span class="linea-acqua"></span> pelo libero</p>
       <canvas id="sezione" width="960" height="540" role="img" aria-label="Disegno della sezione trasversale e del pelo libero">
         Il browser non supporta il disegno della sezione.
+      </canvas>
+    </section>
+    <section class="pannello sezione-profilo" aria-labelledby="titolo-profilo">
+      <h2 id="titolo-profilo">Profilo di rigurgito &mdash; Standard Step</h2>
+      <p class="aiuto">Questa prima versione usa la stessa sezione e gli stessi coefficienti n inseriti sopra in tutto il canale. La sezione viene traslata verticalmente secondo la pendenza del fondo. Le progressive crescono da valle verso monte; sono considerate soltanto le perdite distribuite per attrito e il flusso deve restare subcritico. Tutti i valori iniziali sono didattici e modificabili.</p>
+      <form id="form-profilo">
+        <div class="griglia-input-profilo">
+          <div>
+            <label for="profile_discharge">Portata Q (m³/s)</label>
+            <input id="profile_discharge" name="profile_discharge" type="number" step="any" min="0" value="10" required>
+          </div>
+          <div>
+            <label for="profile_downstream_level">Quota pelo libero a valle (m)</label>
+            <input id="profile_downstream_level" name="profile_downstream_level" type="number" step="any" value="2.5" required>
+          </div>
+          <div>
+            <label for="profile_length">Lunghezza del canale (m)</label>
+            <input id="profile_length" name="profile_length" type="number" step="any" min="0" value="1000" required>
+          </div>
+          <div>
+            <label for="profile_reaches">Numero di tratti (1&ndash;100)</label>
+            <input id="profile_reaches" name="profile_reaches" type="number" step="1" min="1" max="100" value="20" required>
+          </div>
+          <div>
+            <label for="profile_bed_slope">Pendenza del fondo i₀ (m/m)</label>
+            <input id="profile_bed_slope" name="profile_bed_slope" type="number" step="any" value="0.0005" required>
+          </div>
+          <div>
+            <label for="profile_alpha">Coefficiente di energia α</label>
+            <input id="profile_alpha" name="profile_alpha" type="number" step="any" min="0" value="1.0" required>
+          </div>
+        </div>
+        <p class="aiuto">La sezione inserita sopra è quella a progressiva 0. A monte, tutte le sue quote vengono traslate di i₀ × progressiva. Il calcolo si interrompe se il profilo diventa critico, supercritico o supera la sommità della sezione.</p>
+        <button id="calcola-profilo" type="submit">Calcola profilo</button>
+      </form>
+      <p id="errore-profilo" class="errore" role="alert" hidden></p>
+      <pre id="risultati-profilo" aria-live="polite">Premi Calcola profilo per elaborare il profilo.</pre>
+      <h3>Profilo longitudinale</h3>
+      <p class="legenda"><span class="linea-terreno"></span> fondo &nbsp; <span class="linea-acqua"></span> pelo libero &nbsp; &mdash; scale orizzontale e verticale diverse</p>
+      <canvas id="canvas-profilo" width="960" height="420" role="img" aria-label="Disegno longitudinale del fondo e del profilo del pelo libero">
+        Il browser non supporta il disegno del profilo.
       </canvas>
     </section>
   </main>

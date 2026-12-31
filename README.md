@@ -1,6 +1,6 @@
 # Modello monodimensionale
 
-Programma didattico e professionale in sviluppo per il calcolo idrodinamico fluviale monodimensionale. Calcola la geometria bagnata di sezioni trasversali descritte da 3 a 10 punti e la portata in moto uniforme con scabrezza differenziata secondo Einstein–Banks.
+Programma didattico e professionale in sviluppo per il calcolo idrodinamico fluviale monodimensionale. Calcola la geometria bagnata di sezioni trasversali descritte da 3 a 10 punti, la portata in moto uniforme con scabrezza differenziata secondo Einstein–Banks e profili di rigurgito subcritici con il metodo Standard Step.
 
 ## Avvio della maschera interattiva
 
@@ -27,11 +27,11 @@ Nella maschera:
 3. inserisci la quota del pelo libero `H` in metri;
 4. inserisci un coefficiente di Manning `n` per ogni segmento tra punti consecutivi, nello stesso ordine; il numero di coefficienti deve essere pari al numero di punti meno uno;
 5. inserisci la cadente di attrito `S_f` in m/m; per il moto uniforme può essere assunta uguale alla pendenza del fondo;
-6. premi **Calcola** per vedere il disegno, i risultati geometrici e la portata.
+6. premi **Calcola sezione** per vedere il disegno, i risultati geometrici e la portata.
 
-I coefficienti `n` e la cadente iniziali sono **valori didattici modificabili**, non valori impostati per un caso reale.
+I coefficienti `n`, la cadente e gli altri valori iniziali sono **valori didattici modificabili**, non valori impostati per un caso reale.
 
-## Esempio didattico
+## Esempio didattico: sezione e moto uniforme
 
 Punti della sezione:
 
@@ -72,6 +72,49 @@ V = Q / A
 
 Le porzioni asciutte hanno perimetro bagnato nullo e non contribuiscono a `n_eq`. Se l'intera sezione è asciutta, la maschera mostra `Q = 0` e `V = 0`.
 
+## Profilo di rigurgito
+
+La prima versione del profilo descrive un **canale prismatico**: la sezione e i coefficienti `n` inseriti sopra restano gli stessi in tutto il canale e vengono traslati verticalmente secondo la pendenza del fondo. Le progressive crescono **da valle verso monte** e il livello assegnato a valle è la condizione al contorno.
+
+Valori iniziali modificabili:
+
+```text
+Q = 10 m³/s
+H a valle = 2.5 m
+Lunghezza = 1000 m
+Numero di tratti = 20
+Pendenza del fondo i₀ = 0.0005 m/m
+alpha = 1.0
+```
+
+Per ogni tratto il metodo Standard Step risolve:
+
+```text
+E_monte - E_valle = dx * (S_f,valle + S_f,monte) / 2
+E = quota pelo libero + alpha * V² / (2 g)
+S_f = (Q / K)²
+```
+
+La scabrezza equivalente e la cadente di attrito sono ricalcolate a ogni livello. Con i valori iniziali, i risultati agli estremi devono essere:
+
+```text
+Progressiva     0 m       1000 m
+Fondo           0.000000  0.500000 m
+Pelo libero     2.500000  2.627761 m
+Profondità      2.500000  2.127761 m
+Froude          0.101708  0.136247
+S_f             0.000096833  0.000175958
+```
+
+Il disegno longitudinale usa **scale orizzontale e verticale diverse**. La tabella e il disegno si aggiornano con **Calcola profilo**.
+
+Limiti di questa versione:
+
+- sono calcolati soltanto profili subcritici con un unico livello critico;
+- non sono incluse perdite localizzate, urti, opere idrauliche ed esondazioni;
+- se il profilo diventa critico o richiede un livello oltre la sommità, il programma si interrompe con un messaggio invece di forzare una soluzione;
+- l’uso di sezioni variabili lungo il canale e di scabrezza diversa da tratto a tratto sarà introdotto in un passo successivo.
+
 Per usare un'altra porta o evitare l'apertura automatica del browser:
 
 ```bash
@@ -86,4 +129,4 @@ Premi **Ctrl+C** nel terminale per chiudere l'applicazione.
 python3 -m unittest discover -v
 ```
 
-La maschera usa `geometry.py` per la geometria e `roughness.py` per scabrezza e portata. Non calcola ancora i profili di rigurgito in moto permanentemente variato.
+La maschera usa `geometry.py` per la geometria, `roughness.py` per scabrezza e portata e `backwater.py` per i profili Standard Step. I test comprendono moto uniforme, profili M1 e M2, bilancio dell'energia, input non validi, flusso supercritico ed esondazione.

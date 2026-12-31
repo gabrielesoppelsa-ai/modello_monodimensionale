@@ -10,6 +10,19 @@
   const errorBox = document.getElementById("errore");
   const results = document.getElementById("risultati");
   const canvas = document.getElementById("sezione");
+  const profileForm = document.getElementById("form-profilo");
+  const profileButton = document.getElementById("calcola-profilo");
+  const profileErrorBox = document.getElementById("errore-profilo");
+  const profileResults = document.getElementById("risultati-profilo");
+  const profileCanvas = document.getElementById("canvas-profilo");
+  const profileFields = {
+    discharge: document.getElementById("profile_discharge"),
+    downstreamLevel: document.getElementById("profile_downstream_level"),
+    length: document.getElementById("profile_length"),
+    reaches: document.getElementById("profile_reaches"),
+    bedSlope: document.getElementById("profile_bed_slope"),
+    alpha: document.getElementById("profile_alpha")
+  };
 
   function formatNumber(value) {
     return Number(value).toFixed(6);
@@ -210,6 +223,166 @@
     }
   }
 
+  function renderProfile(data) {
+    const lines = [
+      "Profilo Standard Step da valle verso monte:",
+      `  Portata Q: ${formatNumber(data.discharge)} m³/s`,
+      `  Pendenza del fondo i₀: ${formatCoefficient(data.bed_slope)} m/m`,
+      `  Coefficiente di energia α: ${formatNumber(data.alpha)}`,
+      `  Errore massimo sull'energia: ${Number(data.max_energy_residual).toExponential(3)} m`,
+      "",
+      "Progressiva  Fondo  Pelo libero  Profondità  Velocità  Froude  S_f"
+    ];
+    data.profile.forEach(state => {
+      lines.push(
+        `${formatNumber(state.chainage).padStart(10)}  ` +
+        `${formatNumber(state.bed_level).padStart(8)}  ` +
+        `${formatNumber(state.water_level).padStart(10)}  ` +
+        `${formatNumber(state.depth).padStart(10)}  ` +
+        `${formatNumber(state.velocity).padStart(8)}  ` +
+        `${formatNumber(state.froude).padStart(6)}  ` +
+        formatCoefficient(state.friction_slope)
+      );
+    });
+    profileResults.textContent = lines.join("\n");
+  }
+
+  function drawProfile(data) {
+    const context = profileCanvas.getContext("2d");
+    const width = profileCanvas.width;
+    const height = profileCanvas.height;
+    const states = data.profile;
+    const minX = states[0].chainage;
+    const maxX = states[states.length - 1].chainage;
+    const elevations = states.map(state => [state.bed_level, state.water_level]).flat();
+    let minZ = Math.min(...elevations);
+    let maxZ = Math.max(...elevations);
+    if (maxX - minX < 1e-9) {
+      maxX = minX + 1.0;
+    }
+    if (maxZ - minZ < 1e-9) {
+      minZ -= 0.5;
+      maxZ += 0.5;
+    }
+    const margin = {left: 72, right: 26, top: 34, bottom: 58};
+    const xPixel = x => margin.left + (x - minX) * (width - margin.left - margin.right) / (maxX - minX);
+    const yPixel = z => height - margin.bottom - (z - minZ) * (height - margin.top - margin.bottom) / (maxZ - minZ);
+
+    context.clearRect(0, 0, width, height);
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, width, height);
+    context.font = "12px Arial";
+    context.lineWidth = 1;
+    for (let index = 0; index <= 5; index += 1) {
+      const x = minX + (maxX - minX) * index / 5;
+      const z = minZ + (maxZ - minZ) * index / 5;
+      context.strokeStyle = "#e5eaf0";
+      context.beginPath();
+      context.moveTo(xPixel(x), yPixel(minZ));
+      context.lineTo(xPixel(x), yPixel(maxZ));
+      context.stroke();
+      context.beginPath();
+      context.moveTo(xPixel(minX), yPixel(z));
+      context.lineTo(xPixel(maxX), yPixel(z));
+      context.stroke();
+      context.fillStyle = "#526175";
+      context.textAlign = "center";
+      context.fillText(formatAxis(x), xPixel(x), height - 30);
+      context.textAlign = "right";
+      context.fillText(formatAxis(z), margin.left - 8, yPixel(z) + 4);
+    }
+
+    context.beginPath();
+    states.forEach((state, index) => {
+      if (index === 0) {
+        context.moveTo(xPixel(state.chainage), yPixel(state.water_level));
+      } else {
+        context.lineTo(xPixel(state.chainage), yPixel(state.water_level));
+      }
+    });
+    states.slice().reverse().forEach(state => {
+      context.lineTo(xPixel(state.chainage), yPixel(state.bed_level));
+    });
+    context.closePath();
+    context.fillStyle = "rgba(2, 132, 199, 0.14)";
+    context.fill();
+
+    function drawLine(field, color, lineWidth) {
+      context.beginPath();
+      states.forEach((state, index) => {
+        if (index === 0) {
+          context.moveTo(xPixel(state.chainage), yPixel(state[field]));
+        } else {
+          context.lineTo(xPixel(state.chainage), yPixel(state[field]));
+        }
+      });
+      context.strokeStyle = color;
+      context.lineWidth = lineWidth;
+      context.lineJoin = "round";
+      context.lineCap = "round";
+      context.stroke();
+    }
+
+    drawLine("bed_level", "#172033", 3);
+    drawLine("water_level", "#0284c7", 4);
+    context.fillStyle = "#526175";
+    context.font = "12px Arial";
+    context.textAlign = "center";
+    context.fillText("Progressiva da valle verso monte x (m)", width / 2, height - 8);
+    context.textAlign = "left";
+    context.fillText("Quota z (m)", 8, 18);
+    context.textAlign = "left";
+    context.fillText("VALLE", margin.left, 22);
+    context.textAlign = "right";
+    context.fillText("MONTE", width - margin.right, 22);
+  }
+
+  async function calcolaProfilo(event) {
+    if (event) {
+      event.preventDefault();
+    }
+    profileErrorBox.hidden = true;
+    profileErrorBox.textContent = "";
+    profileButton.disabled = true;
+    try {
+      const response = await fetch("/api/profilo", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+          points_text: pointsInput.value,
+          manning_text: manningInput.value,
+          discharge: profileFields.discharge.value,
+          downstream_level: profileFields.downstreamLevel.value,
+          length: profileFields.length.value,
+          reach_count: profileFields.reaches.value,
+          bed_slope: profileFields.bedSlope.value,
+          alpha: profileFields.alpha.value
+        })
+      });
+      let data;
+      try {
+        data = await response.json();
+      } catch (error) {
+        throw new Error("Il server ha restituito una risposta non valida.");
+      }
+      if (!response.ok) {
+        throw new Error(data.errore || "Errore durante il calcolo del profilo.");
+      }
+      renderProfile(data);
+      drawProfile(data);
+    } catch (error) {
+      profileResults.textContent = "";
+      const context = profileCanvas.getContext("2d");
+      context.clearRect(0, 0, profileCanvas.width, profileCanvas.height);
+      profileErrorBox.textContent = error instanceof Error ? error.message : String(error);
+      profileErrorBox.hidden = false;
+    } finally {
+      profileButton.disabled = false;
+    }
+  }
+
   form.addEventListener("submit", calcola);
+  profileForm.addEventListener("submit", calcolaProfilo);
   calcola();
+  calcolaProfilo();
 })();

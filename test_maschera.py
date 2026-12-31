@@ -4,12 +4,43 @@ import math
 import threading
 import unittest
 
-from maschera import calculate, calculate_flow, create_server, parse_manning_values, parse_points
+from maschera import (
+    calculate,
+    calculate_flow,
+    calculate_profile,
+    create_server,
+    parse_manning_values,
+    parse_points,
+    parse_reach_count,
+)
 
 
 POINTS_TEXT = "-5.5, 3.0\n0.0, 0.0\n5.5, 0.0\n9.5, 3.0"
 MANNING_TEXT = "0.035\n0.025\n0.035"
 FRICTION_SLOPE = "0.0005"
+PROFILE_PAYLOAD = {
+    "points_text": POINTS_TEXT,
+    "manning_text": MANNING_TEXT,
+    "discharge": "10",
+    "downstream_level": "2.5",
+    "length": "1000",
+    "reach_count": "20",
+    "bed_slope": "0.0005",
+    "alpha": "1.0",
+}
+
+
+def profile_from_payload(payload):
+    return calculate_profile(
+        payload["points_text"],
+        payload["manning_text"],
+        payload["discharge"],
+        payload["downstream_level"],
+        payload["length"],
+        payload["reach_count"],
+        payload["bed_slope"],
+        payload["alpha"],
+    )
 
 
 class TestInputMaschera(unittest.TestCase):
@@ -86,6 +117,34 @@ class TestInputMaschera(unittest.TestCase):
         with self.assertRaises(ValueError):
             calculate_flow(POINTS_TEXT, "2.5", "0.035, 0, 0.035", FRICTION_SLOPE)
 
+    def test_parse_reach_count(self):
+        self.assertEqual(parse_reach_count("20"), 20)
+        self.assertEqual(parse_reach_count("20.0"), 20)
+        for value in ("0", "101", "2.5", "nan", "abc"):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    parse_reach_count(value)
+
+    def test_calculate_profile_esempio(self):
+        result = profile_from_payload(PROFILE_PAYLOAD)
+        self.assertEqual(len(result["profile"]), 21)
+        self.assertAlmostEqual(result["profile"][-1]["water_level"], 2.627760622470376)
+        self.assertAlmostEqual(result["profile"][-1]["depth"], 2.127760622470376)
+        self.assertLess(result["max_energy_residual"], 1e-6)
+
+    def test_calculate_profile_input_non_validi(self):
+        for overrides in (
+            {"discharge": "0"},
+            {"alpha": "0"},
+            {"reach_count": "2.5"},
+            {"downstream_level": "0.1"},
+            {"manning_text": "0.035, 0.025"},
+        ):
+            with self.subTest(overrides=overrides):
+                payload = dict(PROFILE_PAYLOAD, **overrides)
+                with self.assertRaises(ValueError):
+                    profile_from_payload(payload)
+
 
 class TestServerMaschera(unittest.TestCase):
     @classmethod
@@ -118,7 +177,13 @@ class TestServerMaschera(unittest.TestCase):
         self.assertEqual(self.server.server_address[0], "127.0.0.1")
 
     def test_pagina_e_risorse_statiche(self):
-        for path, marker in (("/", b"form-calcolo"), ("/maschera.css", b".contenitore"), ("/maschera.js", b"drawSection")):
+        for path, marker in (
+            ("/", b"form-calcolo"),
+            ("/", b"form-profilo"),
+            ("/maschera.css", b".contenitore"),
+            ("/maschera.js", b"drawSection"),
+            ("/maschera.js", b"drawProfile"),
+        ):
             with self.subTest(path=path):
                 status, headers, body = self.request("GET", path)
                 self.assertEqual(status, 200)
@@ -154,6 +219,29 @@ class TestServerMaschera(unittest.TestCase):
         self.assertAlmostEqual(result["conveyance"], 1016.2174952602596)
         self.assertAlmostEqual(result["discharge"], 22.72331399326511)
         self.assertAlmostEqual(result["velocity"], 0.9609859662350002)
+
+    def test_api_calcola_profilo(self):
+        status, _, body = self.request(
+            "POST",
+            "/api/profilo",
+            PROFILE_PAYLOAD,
+        )
+        self.assertEqual(status, 200)
+        result = json.loads(body)
+        self.assertEqual(len(result["profile"]), 21)
+        self.assertAlmostEqual(result["profile"][-1]["water_level"], 2.627760622470376)
+        self.assertAlmostEqual(result["profile"][-1]["froude"], 0.13624680337506356)
+        self.assertLess(result["max_energy_residual"], 1e-6)
+
+    def test_api_profilo_restituisce_errori_leggibili(self):
+        payload = dict(PROFILE_PAYLOAD, reach_count="2.5")
+        status, _, body = self.request(
+            "POST",
+            "/api/profilo",
+            payload,
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("numero intero", json.loads(body)["errore"])
 
     def test_api_rifiuta_numero_di_coefficienti_non_valido(self):
         status, _, body = self.request(

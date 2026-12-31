@@ -1,15 +1,17 @@
-"""Maschera web locale per geometria e portata delle sezioni."""
+"""Maschera web locale per geometria, portata e profili di rigurgito."""
 
 import argparse
 import json
 import math
 import re
 import webbrowser
+from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 from urllib.parse import urlsplit
 
+from backwater import MAX_REACHES, compute_backwater, prismatic_sections
 from geometry import CrossSection
 from roughness import Roughness
 
@@ -177,6 +179,84 @@ def calculate_flow(
     return result
 
 
+def parse_finite_value(value: Any, name: str) -> float:
+    """Converte un input numerico finito con un messaggio dedicato."""
+    if value is None or isinstance(value, bool):
+        raise ValueError(f"{name} è obbligatorio")
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name} deve essere un numero valido") from None
+    if not math.isfinite(number):
+        raise ValueError(f"{name} deve essere finito")
+    return number
+
+
+def parse_positive_value(value: Any, name: str) -> float:
+    """Converte un input numerico finito strettamente positivo."""
+    number = parse_finite_value(value, name)
+    if number <= 0.0:
+        raise ValueError(f"{name} deve essere maggiore di zero")
+    return number
+
+
+def parse_reach_count(value: Any) -> int:
+    """Legge il numero intero di tratti del profilo."""
+    number = parse_finite_value(value, "Il numero di tratti")
+    if not number.is_integer():
+        raise ValueError("Il numero di tratti deve essere un numero intero")
+    count = int(number)
+    if not 1 <= count <= MAX_REACHES:
+        raise ValueError(f"Il numero di tratti deve essere da 1 a {MAX_REACHES}")
+    return count
+
+
+def calculate_profile(
+    points_text: str,
+    manning_text: str,
+    discharge_value: Any,
+    downstream_level_value: Any,
+    length_value: Any,
+    reach_count_value: Any,
+    bed_slope_value: Any,
+    alpha_value: Any,
+) -> Dict[str, Any]:
+    """Calcola il profilo Standard Step di un canale prismatico."""
+    points = parse_points(points_text)
+    manning_values = parse_manning_values(manning_text)
+    discharge = parse_positive_value(discharge_value, "La portata Q")
+    downstream_level = parse_level(downstream_level_value)
+    length = parse_positive_value(length_value, "La lunghezza del canale")
+    reach_count = parse_reach_count(reach_count_value)
+    bed_slope = parse_finite_value(bed_slope_value, "La pendenza del fondo")
+    alpha = parse_positive_value(alpha_value, "Il coefficiente alpha")
+    sections = prismatic_sections(
+        points,
+        manning_values,
+        length,
+        reach_count,
+        bed_slope,
+    )
+    states = compute_backwater(
+        sections,
+        discharge,
+        downstream_level,
+        alpha=alpha,
+    )
+    return {
+        "discharge": discharge,
+        "downstream_level": downstream_level,
+        "length": length,
+        "reach_count": reach_count,
+        "bed_slope": bed_slope,
+        "alpha": alpha,
+        "max_energy_residual": max(
+            abs(state.energy_residual) for state in states
+        ),
+        "profile": [asdict(state) for state in states],
+    }
+
+
 class MascheraHandler(BaseHTTPRequestHandler):
     """Serve solo le risorse della maschera e l'API di calcolo locale."""
 
@@ -229,7 +309,8 @@ class MascheraHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         if not self._check_host():
             return
-        if urlsplit(self.path).path != "/api/calcola":
+        path = urlsplit(self.path).path
+        if path not in ("/api/calcola", "/api/profilo"):
             self._send_json(404, {"errore": "Risorsa non trovata"})
             return
         content_type = self.headers.get("Content-Type", "").split(";", 1)[0]
@@ -256,7 +337,18 @@ class MascheraHandler(BaseHTTPRequestHandler):
             self._send_json(400, {"errore": "Il JSON deve essere un oggetto"})
             return
         try:
-            if "manning_text" in payload or "friction_slope" in payload:
+            if path == "/api/profilo":
+                result = calculate_profile(
+                    payload.get("points_text", ""),
+                    payload.get("manning_text", ""),
+                    payload.get("discharge", ""),
+                    payload.get("downstream_level", ""),
+                    payload.get("length", ""),
+                    payload.get("reach_count", ""),
+                    payload.get("bed_slope", ""),
+                    payload.get("alpha", ""),
+                )
+            elif "manning_text" in payload or "friction_slope" in payload:
                 result = calculate_flow(
                     payload.get("points_text", ""),
                     payload.get("level", ""),

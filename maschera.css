@@ -117,6 +117,25 @@ button:disabled {
   font: 0.95rem/1.55 monospace;
 }
 
+.sezione-profilo {
+  margin-top: 18px;
+}
+
+.griglia-input-profilo {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(180px, 1fr));
+  gap: 0 14px;
+}
+
+#risultati-profilo {
+  min-height: 180px;
+  max-height: 430px;
+  margin: 18px 0;
+  overflow: auto;
+  white-space: pre;
+  font: 0.9rem/1.5 monospace;
+}
+
 .disegno {
   margin-top: 18px;
 }
@@ -146,12 +165,19 @@ canvas {
   background: #0284c7;
 }
 
+@media (max-width: 980px) {
+  .griglia-input-profilo {
+    grid-template-columns: repeat(2, minmax(180px, 1fr));
+  }
+}
+
 @media (max-width: 760px) {
   .contenitore {
     padding: 12px;
   }
 
-  .griglia {
+  .griglia,
+  .griglia-input-profilo {
     grid-template-columns: 1fr;
   }
 }
