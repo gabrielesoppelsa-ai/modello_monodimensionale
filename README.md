@@ -168,11 +168,15 @@ python3 maschera.py --port 8766 --no-browser
 
 Premi **Ctrl+C** nel terminale per chiudere l'applicazione.
 
-## Relazione DOCX
+## Relazioni DOCX e PDF
 
-Dopo un calcolo del profilo riuscito, premi **Scarica relazione DOCX**. Il browser scarica `relazione-profilo.docx` nella cartella Download; il documento si riferisce all'ultimo profilo calcolato correttamente, anche se nel frattempo sono stati modificati i campi senza ricalcolare.
+Dopo un calcolo del profilo riuscito, premi **Scarica relazione DOCX** oppure **Scarica relazione PDF**. Il browser scarica `relazione-profilo.docx` o `relazione-profilo.pdf` nella cartella Download; entrambi i file si riferiscono all'ultimo profilo calcolato correttamente, anche se nel frattempo sono stati modificati i campi senza ricalcolare.
 
-La relazione contiene i dati generali, le geometrie e i coefficienti inseriti, la tabella dei risultati ordinata da monte a valle, il metodo Standard Step e i limiti del modello. Il file viene generato localmente, senza servizi remoti e senza pacchetti esterni.
+Le relazioni contengono i dati generali, le geometrie e i coefficienti inseriti, la tabella dei risultati ordinata da monte a valle, il metodo Standard Step e i limiti del modello. Il PDF è impaginato in formato A4 orizzontale su più pagine, con intestazioni ripetute e numerazione delle pagine.
+
+Nelle stampe DOCX e PDF la portata, le coordinate, le distanze, le progressive, le quote e le velocità sono riportate con **tre cifre decimali**. Le tabelle indicano l'unità di misura di ogni grandezza; per le grandezze adimensionali, come Froude, pendenze, coefficiente di energia e numero di tratti, è indicata la scritta **adim.**. I coefficienti di scabrezza conservano le cifre decimali necessarie per non perdere precisione.
+
+I file vengono generati localmente, senza servizi remoti e senza pacchetti esterni.
 
 ## Test
 
@@ -180,4 +184,4 @@ La relazione contiene i dati generali, le geometrie e i coefficienti inseriti, l
 python3 -m unittest discover -v
 ```
 
-La maschera usa `geometry.py` per la geometria, `roughness.py` per scabrezza e portata, `backwater.py` per i profili Standard Step e `report.py` per le relazioni DOCX. I test comprendono moto uniforme, profili M1 e M2, sezioni prismatiche e variabili, conversione Manning/Strickler, bilancio dell'energia, input non validi, flusso supercritico, esondazione e generazione dei DOCX.
+La maschera usa `geometry.py` per la geometria, `roughness.py` per scabrezza e portata, `backwater.py` per i profili Standard Step, `report.py` per il contenuto condiviso e le relazioni DOCX e `pdf_report.py` per le relazioni PDF. I test comprendono moto uniforme, profili M1 e M2, sezioni prismatiche e variabili, conversione Manning/Strickler, bilancio dell'energia, input non validi, flusso supercritico, esondazione e generazione e verifica strutturale di DOCX e PDF.

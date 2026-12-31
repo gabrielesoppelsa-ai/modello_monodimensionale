@@ -17,7 +17,8 @@
   const profileForm = document.getElementById("form-profilo");
   const profileButton = document.getElementById("calcola-profilo");
   const docxButton = document.getElementById("scarica-docx");
-  const docxStatus = document.getElementById("stato-docx");
+  const pdfButton = document.getElementById("scarica-pdf");
+  const reportStatus = document.getElementById("stato-relazione");
   const profileErrorBox = document.getElementById("errore-profilo");
   const profileResults = document.getElementById("risultati-profilo");
   const profileCanvas = document.getElementById("canvas-profilo");
@@ -25,6 +26,10 @@
   const variableSections = document.getElementById("variable-sections");
   const sectionsInput = document.getElementById("sections_text");
   const prismaticFields = document.querySelectorAll(".prismatic-field");
+  const REPORT_URLS = {
+    docx: "/api/relazione-docx",
+    pdf: "/api/relazione-pdf"
+  };
   let lastProfilePayload = null;
   const profileFields = {
     discharge: document.getElementById("profile_discharge"),
@@ -459,15 +464,20 @@
     };
   }
 
+  function setReportButtonsDisabled(disabled) {
+    docxButton.disabled = disabled;
+    pdfButton.disabled = disabled;
+  }
+
   async function calcolaProfilo(event) {
     if (event) {
       event.preventDefault();
     }
     const payload = profilePayload();
     lastProfilePayload = null;
-    docxButton.disabled = true;
-    docxStatus.className = "nota";
-    docxStatus.textContent = "Calcolo del profilo in corso.";
+    setReportButtonsDisabled(true);
+    reportStatus.className = "nota";
+    reportStatus.textContent = "Calcolo del profilo in corso.";
     profileErrorBox.hidden = true;
     profileErrorBox.textContent = "";
     profileButton.disabled = true;
@@ -489,10 +499,10 @@
       renderProfile(data);
       drawProfile(data);
       lastProfilePayload = payload;
-      docxButton.disabled = false;
-      docxStatus.textContent = "DOCX pronto per il profilo appena calcolato.";
+      setReportButtonsDisabled(false);
+      reportStatus.textContent = "DOCX e PDF pronti per il profilo appena calcolato.";
     } catch (error) {
-      docxStatus.textContent = "Nessun DOCX disponibile: ricalcola il profilo.";
+      reportStatus.textContent = "Nessuna relazione disponibile: ricalcola il profilo.";
       profileResults.textContent = "";
       const context = profileCanvas.getContext("2d");
       context.clearRect(0, 0, profileCanvas.width, profileCanvas.height);
@@ -503,16 +513,17 @@
     }
   }
 
-  async function scaricaDocx() {
+  async function scaricaRelazione(formato) {
     if (!lastProfilePayload) {
       return;
     }
     const payload = lastProfilePayload;
-    docxButton.disabled = true;
-    docxStatus.className = "nota";
-    docxStatus.textContent = "Generazione del DOCX in corso.";
+    const label = formato.toUpperCase();
+    setReportButtonsDisabled(true);
+    reportStatus.className = "nota";
+    reportStatus.textContent = `Generazione del ${label} in corso.`;
     try {
-      const response = await fetch("/api/relazione-docx", {
+      const response = await fetch(REPORT_URLS[formato], {
         method: "POST",
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify(payload)
@@ -524,24 +535,32 @@
         } catch (error) {
           data = null;
         }
-        throw new Error(data && data.errore ? data.errore : "Errore durante la generazione del DOCX.");
+        throw new Error(data && data.errore ? data.errore : `Errore durante la generazione del ${label}.`);
       }
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = "relazione-profilo.docx";
+      link.download = `relazione-profilo.${formato}`;
       document.body.appendChild(link);
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 0);
-      docxStatus.textContent = "DOCX generato: controlla la cartella Download del browser.";
+      reportStatus.textContent = `${label} generato: controlla la cartella Download del browser.`;
     } catch (error) {
-      docxStatus.className = "errore";
-      docxStatus.textContent = error instanceof Error ? error.message : String(error);
+      reportStatus.className = "errore";
+      reportStatus.textContent = error instanceof Error ? error.message : String(error);
     } finally {
-      docxButton.disabled = lastProfilePayload === null;
+      setReportButtonsDisabled(lastProfilePayload === null);
     }
+  }
+
+  function scaricaDocx() {
+    return scaricaRelazione("docx");
+  }
+
+  function scaricaPdf() {
+    return scaricaRelazione("pdf");
   }
 
   roughnessSystemInput.addEventListener("change", () => {
@@ -566,6 +585,7 @@
   form.addEventListener("submit", calcola);
   profileForm.addEventListener("submit", calcolaProfilo);
   docxButton.addEventListener("click", scaricaDocx);
+  pdfButton.addEventListener("click", scaricaPdf);
   calcola();
   calcolaProfilo();
 })();

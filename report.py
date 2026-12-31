@@ -1,4 +1,4 @@
-"""Generazione di relazioni DOCX con la sola libreria standard."""
+"""Contenuto delle relazioni e generazione DOCX con sola libreria standard."""
 
 from io import BytesIO
 from typing import Any, Dict, List, Optional, Sequence
@@ -19,9 +19,7 @@ def _paragraph(
     before: int = 0,
     after: int = 120,
 ) -> str:
-    properties = [
-        f'<w:spacing w:before="{before}" w:after="{after}"/>'
-    ]
+    properties = [f'<w:spacing w:before="{before}" w:after="{after}"/>']
     if alignment:
         properties.append(f'<w:jc w:val="{alignment}"/>')
     run_properties = ['<w:rFonts w:ascii="Arial" w:hAnsi="Arial"/>']
@@ -64,20 +62,20 @@ def _table(rows: Sequence[Sequence[Any]], widths: Sequence[int]) -> str:
         if row_index == 0:
             parts.append("<w:trPr><w:tblHeader/></w:trPr>")
         for value, width in zip(row, widths):
-            shading = (
-                '<w:shd w:fill="D9EAF7"/>' if row_index == 0 else ""
-            )
+            shading = '<w:shd w:fill="D9EAF7"/>' if row_index == 0 else ""
             parts.append(
                 f'<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/>'
                 f"{shading}</w:tcPr>"
             )
-            parts.append(
-                _paragraph(value, bold=row_index == 0, size=18, after=0)
-            )
+            parts.append(_paragraph(value, bold=row_index == 0, size=18, after=0))
             parts.append("</w:tc>")
         parts.append("</w:tr>")
     parts.append("</w:tbl>")
     return "".join(parts)
+
+
+def _metric(value: Any) -> str:
+    return f"{float(value):.3f}"
 
 
 def _number(value: Any) -> str:
@@ -88,173 +86,228 @@ def _coefficient(value: Any) -> str:
     return f"{float(value):.9f}"
 
 
-def _points_table(points: Sequence[Point]) -> str:
-    rows: List[List[Any]] = [["Punto", "x (m)", "z (m)"]]
+def _roughness(result: Dict[str, Any]) -> Sequence[str]:
+    if result["roughness_system"] == "strickler":
+        return "Gauckler–Strickler K_s", "m^(1/3)/s"
+    return "Manning n", "s/m^(1/3)"
+
+
+def _paragraph_block(text: str, style: str) -> Dict[str, Any]:
+    return {"kind": "paragraph", "text": text, "style": style}
+
+
+def _table_block(rows: Sequence[Sequence[Any]], widths: Sequence[int]) -> Dict[str, Any]:
+    return {"kind": "table", "rows": rows, "widths": widths}
+
+
+def _points_rows(points: Sequence[Point]) -> List[List[Any]]:
+    rows: List[List[Any]] = [["Punto (adim.)", "Ascissa x (m)", "Quota z (m)"]]
     rows.extend(
-        [str(index), _number(point[0]), _number(point[1])]
+        [str(index), _metric(point[0]), _metric(point[1])]
         for index, point in enumerate(points, start=1)
     )
-    return _table(rows, [1800, 4000, 4000])
+    return rows
 
 
 def _general_rows(result: Dict[str, Any]) -> List[List[Any]]:
+    rows: List[List[Any]] = [
+        ["Grandezza", "Valore", "Unità"],
+        ["Portata Q", _metric(result["discharge"]), "m³/s"],
+        [
+            "Quota del pelo libero a valle",
+            _metric(result["downstream_level"]),
+            "m",
+        ],
+    ]
+    if "downstream_chainage" in result:
+        rows.extend(
+            [
+                [
+                    "Progressiva della sezione di valle",
+                    _metric(result["downstream_chainage"]),
+                    "m",
+                ],
+                [
+                    "Progressiva della sezione di monte",
+                    _metric(result["upstream_chainage"]),
+                    "m",
+                ],
+            ]
+        )
+    rows.extend(
+        [
+            ["Lunghezza del canale", _metric(result["length"]), "m"],
+            ["Numero di tratti", str(result["reach_count"]), "adim."],
+        ]
+    )
+    if "bed_slope" in result:
+        rows.append(
+            ["Pendenza del fondo i₀", _coefficient(result["bed_slope"]), "adim."]
+        )
+    rows.extend(
+        [
+            ["Coefficiente di energia α", _number(result["alpha"]), "adim."],
+            [
+                "Errore massimo sul bilancio dell'energia",
+                f'{float(result["max_energy_residual"]):.3e}',
+                "m",
+            ],
+        ]
+    )
+    return rows
+
+
+def _result_rows(result: Dict[str, Any]) -> List[List[Any]]:
+    rows: List[List[Any]] = [[
+        "Progressiva (m)",
+        "Fondo (m)",
+        "Pelo libero (m)",
+        "Profondità (m)",
+        "Velocità (m/s)",
+        "Froude (adim.)",
+        "S_f (adim.)",
+        "K_s,eq (m^(1/3)/s)",
+    ]]
+    for state in reversed(result["profile"]):
+        rows.append([
+            _metric(state["chainage"]),
+            _metric(state["bed_level"]),
+            _metric(state["water_level"]),
+            _metric(state["depth"]),
+            _metric(state["velocity"]),
+            _number(state["froude"]),
+            _coefficient(state["friction_slope"]),
+            _coefficient(state["equivalent_strickler_k"]),
+        ])
+    return rows
+
+
+def _input_blocks(
+    result: Dict[str, Any],
+    prismatic_points: Optional[Sequence[Point]],
+) -> List[Dict[str, Any]]:
+    roughness, unit = _roughness(result)
+    blocks: List[Dict[str, Any]] = []
+    if result["profile_mode"] == "variable":
+        for section in reversed(result.get("input_sections", [])):
+            blocks.append(
+                _paragraph_block(
+                    f'Progressiva {_metric(section["chainage"])} m',
+                    "subheading",
+                )
+            )
+            blocks.append(_table_block(_points_rows(section["points"]), [2500, 5000, 5000]))
+            coefficients = ", ".join(
+                _coefficient(value) for value in section["roughness_values"]
+            )
+            blocks.append(
+                _paragraph_block(
+                    f"Coefficienti {roughness} [{unit}]: {coefficients}",
+                    "body",
+                )
+            )
+        return blocks
+    blocks.append(_paragraph_block("Sezione trasversale", "subheading"))
+    blocks.append(_table_block(_points_rows(prismatic_points or []), [2500, 5000, 5000]))
+    coefficients = ", ".join(
+        _coefficient(value) for value in result.get("roughness_values", [])
+    )
+    blocks.append(
+        _paragraph_block(
+            f"Coefficienti {roughness} [{unit}]: {coefficients}",
+            "body",
+        )
+    )
+    return blocks
+
+
+def build_report_blocks(
+    result: Dict[str, Any],
+    prismatic_points: Optional[Sequence[Point]] = None,
+) -> List[Dict[str, Any]]:
+    """Prepara lo stesso contenuto formattato per DOCX e PDF."""
+    if not result.get("profile"):
+        raise ValueError("Calcola il profilo prima di generare la relazione")
     mode = (
         "Sezioni variabili lungo il canale"
         if result["profile_mode"] == "variable"
         else "Canale prismatico"
     )
-    roughness = (
-        "Gauckler–Strickler K_s"
-        if result["roughness_system"] == "strickler"
-        else "Manning n"
-    )
-    rows = [
-        ["Parametro", "Valore"],
-        ["Modalità", mode],
-        ["Portata Q (m³/s)", _number(result["discharge"])],
-        ["Quota pelo libero a valle (m)", _number(result["downstream_level"])],
-        ["Lunghezza del canale (m)", _number(result["length"])],
-        ["Numero di tratti", str(result["reach_count"])],
-        ["Coefficiente di energia α", _number(result["alpha"])],
-        ["Sistema di scabrezza", roughness],
-        [
-            "Errore massimo sul bilancio dell'energia (m)",
-            f'{float(result["max_energy_residual"]):.3e}',
-        ],
+    roughness, unit = _roughness(result)
+    blocks = [
+        _paragraph_block("Modello monodimensionale", "organization"),
+        _paragraph_block("Relazione di calcolo idraulico", "title"),
+        _paragraph_block("Profilo di rigurgito – Metodo Standard Step", "subtitle"),
+        _paragraph_block("1. Dati generali", "heading"),
+        _paragraph_block(f"Modalità: {mode}", "body"),
+        _paragraph_block(f"Sistema di scabrezza: {roughness} [{unit}]", "body"),
+        _table_block(_general_rows(result), [6000, 4500, 3800]),
+        _paragraph_block("2. Dati inseriti", "heading"),
     ]
-    if "bed_slope" in result:
-        rows.insert(
-            6,
-            ["Pendenza del fondo i₀ (m/m)", _coefficient(result["bed_slope"])],
-        )
-    if "downstream_chainage" in result:
-        rows.insert(
-            3,
-            ["Progressiva a valle (m)", _number(result["downstream_chainage"])],
-        )
-        rows.insert(
-            4,
-            ["Progressiva a monte (m)", _number(result["upstream_chainage"])],
-        )
-    return rows
-
-
-def _input_paragraphs(
-    result: Dict[str, Any],
-    prismatic_points: Optional[Sequence[Point]],
-) -> List[str]:
-    parts = [_paragraph("2. Dati inseriti", bold=True, size=24, before=240)]
-    roughness = (
-        "Gauckler–Strickler K_s"
-        if result["roughness_system"] == "strickler"
-        else "Manning n"
-    )
-    if result["profile_mode"] == "variable":
-        sections = reversed(result.get("input_sections", []))
-        for section in sections:
-            parts.append(
-                _paragraph(
-                    f'Progressiva {_number(section["chainage"])} m',
-                    bold=True,
-                    before=120,
-                )
-            )
-            parts.append(_points_table(section["points"]))
-            coefficients = ", ".join(
-                _coefficient(value) for value in section["roughness_values"]
-            )
-            parts.append(
-                _paragraph(f"Coefficienti {roughness}: {coefficients}")
-            )
-        return parts
-    parts.append(_paragraph("Punti della sezione trasversale"))
-    parts.append(_points_table(prismatic_points or []))
-    coefficients = ", ".join(
-        _coefficient(value) for value in result.get("roughness_values", [])
-    )
-    parts.append(_paragraph(f"Coefficienti {roughness}: {coefficients}"))
-    return parts
-
-
-def _document_xml(
-    result: Dict[str, Any],
-    prismatic_points: Optional[Sequence[Point]],
-) -> bytes:
-    body = [
-        _paragraph("Modello monodimensionale", bold=True, size=24, alignment="center"),
-        _paragraph(
-            "Relazione di calcolo idraulico",
-            bold=True,
-            size=32,
-            alignment="center",
-        ),
-        _paragraph(
-            "Profilo di rigurgito – Metodo Standard Step",
-            size=24,
-            alignment="center",
-            after=240,
-        ),
-        _paragraph("1. Dati generali", bold=True, size=24),
-        _table(_general_rows(result), [5000, 9300]),
-    ]
-    body.extend(_input_paragraphs(result, prismatic_points))
-    body.extend(
+    blocks.extend(_input_blocks(result, prismatic_points))
+    blocks.extend(
         [
-            _paragraph("3. Risultati del profilo", bold=True, size=24, before=240),
-            _paragraph(
-                "La tabella è ordinata da monte a valle, come nella maschera."
+            _paragraph_block("3. Risultati del profilo", "heading"),
+            _paragraph_block(
+                "Tabella ordinata da monte a valle. Portata, coordinate, distanze, "
+                "quote e velocità sono riportate con tre cifre decimali.",
+                "note",
+            ),
+            _table_block(
+                _result_rows(result),
+                [1700, 1600, 1900, 1900, 1700, 1200, 2000, 2300],
+            ),
+            _paragraph_block("4. Metodo e limiti", "heading"),
+            _paragraph_block(
+                "Il profilo è calcolato con il metodo Standard Step considerando "
+                "soltanto le perdite distribuite per attrito. La scabrezza "
+                "equivalente è calcolata con la formulazione di Einstein–Banks.",
+                "body",
+            ),
+            _paragraph_block(
+                "Le progressive di calcolo crescono da valle verso monte; "
+                "la tabella è presentata da monte a valle solo per rappresentazione.",
+                "body",
+            ),
+            _paragraph_block(
+                "Le pendenze sono grandezze adimensionali, espresse numericamente "
+                "come rapporto m/m.",
+                "body",
+            ),
+            _paragraph_block(
+                "Sono considerati soltanto profili subcritici con un unico "
+                "livello critico. Non sono incluse perdite localizzate, opere "
+                "idrauliche ed esondazioni.",
+                "body",
+            ),
+            _paragraph_block(
+                "Per le sezioni variabili il calcolo è effettuato soltanto "
+                "nelle sezioni inserite, senza interpolazioni aggiuntive.",
+                "body",
             ),
         ]
     )
-    rows: List[List[Any]] = [[
-        "Progressiva",
-        "Fondo",
-        "Pelo libero",
-        "Profondità",
-        "Velocità",
-        "Froude",
-        "S_f",
-        "K_s,eq",
-    ]]
-    for state in reversed(result["profile"]):
-        rows.append([
-            _number(state["chainage"]),
-            _number(state["bed_level"]),
-            _number(state["water_level"]),
-            _number(state["depth"]),
-            _number(state["velocity"]),
-            _number(state["froude"]),
-            _coefficient(state["friction_slope"]),
-            _coefficient(state["equivalent_strickler_k"]),
-        ])
-    body.append(
-        _table(rows, [1700, 1600, 1900, 1900, 1700, 1200, 2000, 2300])
-    )
+    return blocks
+
+
+def _document_xml(blocks: Sequence[Dict[str, Any]]) -> bytes:
+    styles = {
+        "organization": {"bold": True, "size": 24, "alignment": "center"},
+        "title": {"bold": True, "size": 32, "alignment": "center"},
+        "subtitle": {"size": 24, "alignment": "center", "after": 240},
+        "heading": {"bold": True, "size": 24, "before": 240},
+        "subheading": {"bold": True, "size": 20, "before": 120},
+        "body": {"size": 20},
+        "note": {"size": 18},
+    }
+    body: List[str] = []
+    for block in blocks:
+        if block["kind"] == "table":
+            body.append(_table(block["rows"], block["widths"]))
+        else:
+            body.append(_paragraph(block["text"], **styles[block["style"]]))
     body.extend(
         [
-            _paragraph(
-                "Unità: progressive e quote in m; velocità in m/s; "
-                "S_f in m/m; K_s,eq in m^(1/3)/s."
-            ),
-            _paragraph("4. Metodo e limiti", bold=True, size=24, before=240),
-            _paragraph(
-                "Il profilo è calcolato con il metodo Standard Step considerando "
-                "soltanto le perdite distribuite per attrito. La scabrezza "
-                "equivalente è calcolata con la formulazione di Einstein–Banks."
-            ),
-            _paragraph(
-                "Le progressive di calcolo crescono da valle verso monte; "
-                "la tabella è presentata da monte a valle solo per rappresentazione."
-            ),
-            _paragraph(
-                "Sono considerati soltanto profili subcritici con un unico "
-                "livello critico. Non sono incluse perdite localizzate, opere "
-                "idrauliche ed esondazioni."
-            ),
-            _paragraph(
-                "Per le sezioni variabili il calcolo è effettuato soltanto "
-                "nelle sezioni inserite, senza interpolazioni aggiuntive."
-            ),
             '<w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>',
             '<w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720" '
             'w:header="360" w:footer="360" w:gutter="0"/></w:sectPr>',
@@ -275,8 +328,7 @@ def create_profile_docx(
     prismatic_points: Optional[Sequence[Point]] = None,
 ) -> bytes:
     """Crea un DOCX del profilo verificato, ordinato da monte a valle."""
-    if not result.get("profile"):
-        raise ValueError("Calcola il profilo prima di generare la relazione")
+    blocks = build_report_blocks(result, prismatic_points)
     content_types = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
 <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
@@ -303,7 +355,7 @@ def create_profile_docx(
     with ZipFile(output, "w", ZIP_DEFLATED) as archive:
         archive.writestr("[Content_Types].xml", content_types)
         archive.writestr("_rels/.rels", root_relationships)
-        archive.writestr("word/document.xml", _document_xml(result, prismatic_points))
+        archive.writestr("word/document.xml", _document_xml(blocks))
         archive.writestr("word/_rels/document.xml.rels", document_relationships)
         archive.writestr("word/styles.xml", styles)
     return output.getvalue()

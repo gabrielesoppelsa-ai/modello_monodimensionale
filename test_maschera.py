@@ -313,8 +313,12 @@ class TestServerMaschera(unittest.TestCase):
             ("/maschera.js", b"updateRoughnessLabel"),
             ("/maschera.js", b"updateProfileMode"),
             ("/maschera.js", b"scaricaDocx"),
+            ("/maschera.js", b"scaricaPdf"),
             ("/maschera.js", b"/api/relazione-docx"),
+            ("/maschera.js", b"/api/relazione-pdf"),
             ("/", b"scarica-docx"),
+            ("/", b"scarica-pdf"),
+            ("/", b"stato-relazione"),
             ("/maschera.js", b"Profilo in direzione del moto"),
             ("/maschera.js", b"senso del moto: da monte a valle"),
             ("/maschera.js", b"da sinistra a destra"),
@@ -462,9 +466,9 @@ class TestServerMaschera(unittest.TestCase):
             "".join(row.findall("w:tc", namespace)[0].itertext())
             for row in rows[1:]
         ]
-        self.assertEqual(chainages, ["1000.000000", "500.000000", "0.000000"])
+        self.assertEqual(chainages, ["1000.000", "500.000", "0.000"])
         document = ElementTree.tostring(root, encoding="unicode")
-        self.assertIn("2.636525", document)
+        self.assertIn("2.637", document)
         self.assertIn("31.740644652", document)
 
     def test_api_relazione_docx_prismatico(self):
@@ -483,14 +487,55 @@ class TestServerMaschera(unittest.TestCase):
             document = archive.read("word/document.xml").decode("utf-8")
         self.assertIn("Canale prismatico", document)
         self.assertIn("Manning n", document)
-        self.assertIn("-5.500000", document)
-        self.assertIn("2.627761", document)
+        self.assertIn("-5.500", document)
+        self.assertIn("2.628", document)
 
     def test_api_relazione_docx_rifiuta_input_non_valido(self):
         payload = dict(VARIABLE_PAYLOAD, discharge="0")
         status, headers, body = self.request(
             "POST",
             "/api/relazione-docx",
+            payload,
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("application/json", headers["Content-Type"])
+        self.assertIn("maggiore di zero", json.loads(body)["errore"])
+
+    def test_api_relazione_pdf(self):
+        status, headers, body = self.request(
+            "POST",
+            "/api/relazione-pdf",
+            VARIABLE_PAYLOAD,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["Content-Type"], "application/pdf")
+        self.assertIn("attachment", headers["Content-Disposition"])
+        self.assertIn("relazione-profilo.pdf", headers["Content-Disposition"])
+        self.assertTrue(body.startswith(b"%PDF-1.4"))
+        self.assertTrue(body.endswith(b"%%EOF\n"))
+        self.assertIn(b"2.637", body)
+        self.assertIn(b"1000.000", body)
+        self.assertIn(b"adim.", body)
+
+    def test_api_relazione_pdf_prismatico(self):
+        status, headers, body = self.request(
+            "POST",
+            "/api/relazione-pdf",
+            PROFILE_PAYLOAD,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["Content-Type"], "application/pdf")
+        self.assertTrue(body.startswith(b"%PDF-1.4"))
+        self.assertIn(b"Canale prismatico", body)
+        self.assertIn(b"Manning n", body)
+        self.assertIn(b"-5.500", body)
+        self.assertIn(b"2.628", body)
+
+    def test_api_relazione_pdf_rifiuta_input_non_valido(self):
+        payload = dict(VARIABLE_PAYLOAD, discharge="0")
+        status, headers, body = self.request(
+            "POST",
+            "/api/relazione-pdf",
             payload,
         )
         self.assertEqual(status, 400)

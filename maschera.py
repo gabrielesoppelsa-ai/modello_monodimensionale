@@ -18,8 +18,9 @@ from backwater import (
     prismatic_sections,
 )
 from geometry import CrossSection
-from roughness import Roughness
+from pdf_report import PDF_CONTENT_TYPE, create_profile_pdf
 from report import DOCX_CONTENT_TYPE, create_profile_docx
+from roughness import Roughness
 
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
@@ -37,6 +38,18 @@ CSP = (
     "img-src 'self' data:; connect-src 'self'; base-uri 'none'; "
     "form-action 'self'; frame-ancestors 'none'"
 )
+REPORT_FORMATS = {
+    "/api/relazione-docx": (
+        DOCX_CONTENT_TYPE,
+        "relazione-profilo.docx",
+        create_profile_docx,
+    ),
+    "/api/relazione-pdf": (
+        PDF_CONTENT_TYPE,
+        "relazione-profilo.pdf",
+        create_profile_pdf,
+    ),
+}
 
 
 def parse_points(text: str) -> List[Point]:
@@ -486,7 +499,7 @@ class MascheraHandler(BaseHTTPRequestHandler):
         if not self._check_host():
             return
         path = urlsplit(self.path).path
-        if path not in ("/api/calcola", "/api/profilo", "/api/relazione-docx"):
+        if path not in ("/api/calcola", "/api/profilo", *REPORT_FORMATS):
             self._send_json(404, {"errore": "Risorsa non trovata"})
             return
         content_type = self.headers.get("Content-Type", "").split(";", 1)[0]
@@ -522,9 +535,11 @@ class MascheraHandler(BaseHTTPRequestHandler):
             if "roughness_text" in payload or "sections_text" in payload
             else "manning",
         )
-        docx_body = None
+        report_body = None
+        report_content_type = ""
+        report_filename = ""
         try:
-            if path in ("/api/profilo", "/api/relazione-docx"):
+            if path == "/api/profilo" or path in REPORT_FORMATS:
                 profile_mode = payload.get(
                     "profile_mode",
                     "variable" if "sections_text" in payload else "prismatic",
@@ -571,27 +586,30 @@ class MascheraHandler(BaseHTTPRequestHandler):
                     payload.get("points_text", ""),
                     payload.get("level", ""),
                 )
-            if path == "/api/relazione-docx":
+            if path in REPORT_FORMATS:
                 points = (
                     parse_points(payload.get("points_text", ""))
                     if result["profile_mode"] == "prismatic"
                     else None
                 )
-                docx_body = create_profile_docx(result, points)
+                content_type, filename, generator = REPORT_FORMATS[path]
+                report_body = generator(result, points)
+                report_content_type = content_type
+                report_filename = filename
         except (ValueError, RuntimeError) as exc:
             self._send_json(400, {"errore": str(exc)})
             return
         except Exception:
             self._send_json(500, {"errore": "Errore interno del calcolo"})
             return
-        if docx_body is not None:
+        if report_body is not None:
             self._send_bytes(
                 200,
-                docx_body,
-                DOCX_CONTENT_TYPE,
+                report_body,
+                report_content_type,
                 {
                     "Content-Disposition": (
-                        'attachment; filename="relazione-profilo.docx"'
+                        f'attachment; filename="{report_filename}"'
                     )
                 },
             )

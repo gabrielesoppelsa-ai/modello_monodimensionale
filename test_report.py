@@ -83,10 +83,10 @@ class TestReportDocx(unittest.TestCase):
         rows = result_rows(root)
         self.assertEqual(
             [row[0] for row in rows[1:]],
-            ["1000.000000", "500.000000", "0.000000"],
+            ["1000.000", "500.000", "0.000"],
         )
-        self.assertEqual(rows[1][2], "2.636525")
-        self.assertEqual(rows[1][3], "2.136525")
+        self.assertEqual(rows[1][2], "2.637")
+        self.assertEqual(rows[1][3], "2.137")
         self.assertEqual(rows[1][5], "0.149467")
         self.assertEqual(rows[1][7], "31.740644652")
         text = "".join(root.itertext())
@@ -94,6 +94,13 @@ class TestReportDocx(unittest.TestCase):
         self.assertIn("Sezioni variabili lungo il canale", text)
         self.assertIn("Metodo Standard Step", text)
         self.assertIn("Einstein–Banks", text)
+        self.assertIn("Progressiva (m)", text)
+        self.assertIn("Velocità (m/s)", text)
+        self.assertIn("Froude (adim.)", text)
+        self.assertIn("S_f (adim.)", text)
+        self.assertIn("K_s,eq (m^(1/3)/s)", text)
+        self.assertIn("Punto (adim.)", text)
+        self.assertIn("10.000", text)
         archive.close()
 
     def test_docx_prismatico_contiene_geometria_e_pendenza(self):
@@ -104,12 +111,15 @@ class TestReportDocx(unittest.TestCase):
         self.assertIn("Canale prismatico", text)
         self.assertIn("Pendenza del fondo i₀", text)
         self.assertIn("0.000500000", text)
-        self.assertIn("-5.500000", text)
+        self.assertIn("-5.500", text)
         self.assertIn("28.571428571", text)
+        self.assertIn("10.000", text)
+        self.assertIn("1000.000", text)
+        self.assertIn("adim.", text)
         rows = result_rows(root)
-        self.assertEqual(rows[1][0], "1000.000000")
-        self.assertEqual(rows[1][2], "2.627761")
-        self.assertEqual(rows[-1][0], "0.000000")
+        self.assertEqual(rows[1][0], "1000.000")
+        self.assertEqual(rows[1][2], "2.628")
+        self.assertEqual(rows[-1][0], "0.000")
         archive.close()
 
     def test_docx_rifiuta_un_profilo_non_calcolato(self):
