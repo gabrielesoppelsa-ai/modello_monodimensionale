@@ -23,14 +23,23 @@
   const profileResults = document.getElementById("risultati-profilo");
   const profileCanvas = document.getElementById("canvas-profilo");
   const profileModeInput = document.getElementById("profile_mode");
+  const calculationModeInput = document.getElementById("calculation_mode");
+  const referencePanel = document.getElementById("reference-panel");
+  const referenceTitle = document.getElementById("titolo-input");
+  const uniformResults = document.querySelectorAll(".uniform-result");
+  const uniformOnlyFields = document.querySelectorAll(".uniform-only");
+  const profilePanel = document.getElementById("profile-panel");
   const variableSections = document.getElementById("variable-sections");
   const sectionsInput = document.getElementById("sections_text");
+  const sectionCountInput = document.getElementById("section_count");
+  const sectionsEditor = document.getElementById("sections-editor");
   const prismaticFields = document.querySelectorAll(".prismatic-field");
   const REPORT_URLS = {
     docx: "/api/relazione-docx",
     pdf: "/api/relazione-pdf"
   };
   let lastProfilePayload = null;
+  let sectionModels = [];
   const profileFields = {
     discharge: document.getElementById("profile_discharge"),
     downstreamLevel: document.getElementById("profile_downstream_level"),
@@ -65,6 +74,14 @@
     roughnessHelp.textContent = `Un valore ${symbol} in ${unit} per ogni segmento, nell'ordine sponda sinistra, fondo, sponda destra. Cambiando sistema, i valori vengono convertiti automaticamente con K_s = 1/n. Separali con virgole o vai a capo; serve un coefficiente per ogni segmento (punti meno uno).`;
   }
 
+  function updateEditorState() {
+    const enabled = profileModeInput.value === "variable";
+    sectionCountInput.disabled = !enabled;
+    sectionsEditor.querySelectorAll("input, button").forEach(control => {
+      control.disabled = !enabled;
+    });
+  }
+
   function updateProfileMode() {
     const variable = profileModeInput.value === "variable";
     prismaticFields.forEach(field => {
@@ -76,6 +93,26 @@
     });
     variableSections.hidden = !variable;
     sectionsInput.disabled = !variable;
+    updateEditorState();
+  }
+
+  function updateCalculationMode() {
+    const mode = calculationModeInput.value;
+    const uniform = mode === "uniform";
+    const variable = mode === "variable";
+    referencePanel.hidden = variable;
+    uniformResults.forEach(result => {
+      result.hidden = !uniform;
+    });
+    uniformOnlyFields.forEach(field => {
+      field.hidden = !uniform;
+    });
+    profilePanel.hidden = uniform;
+    profileModeInput.value = variable ? "variable" : "prismatic";
+    referenceTitle.textContent = uniform
+      ? "Sezione trasversale e moto uniforme"
+      : "Sezione di riferimento per il canale prismatico";
+    updateProfileMode();
   }
 
   function convertCoefficientList(text, separator = "\n") {
@@ -101,6 +138,255 @@
       const coefficients = convertCoefficientList(parts[2].trim(), ", ");
       return `${parts[0].trim()} | ${parts[1].trim()} | ${coefficients}`;
     }).join("\n");
+  }
+
+  function defaultSectionModels() {
+    return [
+      {
+        chainage: "1000",
+        points: [["-5.0", "3.5"], ["0.0", "0.5"], ["5.0", "0.5"], ["8.5", "3.5"]],
+        roughness: "30,35,30"
+      },
+      {
+        chainage: "500",
+        points: [["-5.5", "3.25"], ["0.0", "0.25"], ["5.5", "0.25"], ["9.5", "3.25"]],
+        roughness: "28.57142857142857,40,28.57142857142857"
+      },
+      {
+        chainage: "0",
+        points: [["-5.5", "3.0"], ["0.0", "0.0"], ["5.5", "0.0"], ["9.5", "3.0"]],
+        roughness: "28.57142857142857,40,28.57142857142857"
+      }
+    ];
+  }
+
+  function parseSectionsText(text) {
+    const lines = String(text || "").split("\n").filter(line => line.trim());
+    if (lines.length === 0) {
+      return defaultSectionModels();
+    }
+    const models = [];
+    for (const line of lines) {
+      const parts = line.split("|");
+      if (parts.length !== 3) {
+        return defaultSectionModels();
+      }
+      const points = [];
+      for (const pointText of parts[1].split(";")) {
+        const coordinates = pointText.trim().replace(/[()]/g, "").split(",");
+        if (coordinates.length !== 2) {
+          return defaultSectionModels();
+        }
+        points.push(coordinates.map(value => value.trim()));
+      }
+      models.push({
+        chainage: parts[0].trim(),
+        points,
+        roughness: parts[2].trim()
+      });
+    }
+    return models;
+  }
+
+  function copySection(section, chainage) {
+    return {
+      chainage: String(chainage),
+      points: section.points.map(point => point.slice()),
+      roughness: section.roughness
+    };
+  }
+
+  function resizeSectionsToCount(showError) {
+    const count = Number(sectionCountInput.value);
+    if (!Number.isInteger(count) || count < 2 || count > 101) {
+      if (showError) {
+        profileErrorBox.textContent = "Il numero di sezioni deve essere un numero intero da 2 a 101.";
+        profileErrorBox.hidden = false;
+      }
+      return false;
+    }
+    if (showError) {
+      profileErrorBox.hidden = true;
+      profileErrorBox.textContent = "";
+    }
+    let changed = false;
+    if (sectionModels.length > count) {
+      sectionModels = sectionModels.slice(0, count);
+      changed = true;
+    }
+    while (sectionModels.length < count) {
+      const template = sectionModels[sectionModels.length - 1] || defaultSectionModels()[0];
+      const chainages = sectionModels
+        .map(section => Number(section.chainage))
+        .filter(value => Number.isFinite(value));
+      const nextChainage = chainages.length > 0 ? Math.min(...chainages) - 500 : 0;
+      sectionModels.push(copySection(template, nextChainage));
+      changed = true;
+    }
+    if (changed) {
+      renderSections();
+    }
+    return true;
+  }
+
+  function makeElement(tag, className, text) {
+    const element = document.createElement(tag);
+    if (className) {
+      element.className = className;
+    }
+    if (text !== undefined) {
+      element.textContent = text;
+    }
+    return element;
+  }
+
+  function makeInput(className, value, type, id) {
+    const input = makeElement("input", className);
+    input.type = type;
+    input.id = id;
+    input.value = String(value);
+    if (type === "number") {
+      input.step = "any";
+    }
+    return input;
+  }
+
+  function appendField(parent, text, input) {
+    const label = makeElement("label", "", text);
+    label.htmlFor = input.id;
+    parent.appendChild(label);
+    parent.appendChild(input);
+  }
+
+  function syncSectionsText() {
+    sectionsInput.value = sectionModels.map(section => {
+      const points = section.points
+        .map(point => `${String(point[0]).trim()}, ${String(point[1]).trim()}`)
+        .join("; ");
+      return `${String(section.chainage).trim()} | ${points} | ${String(section.roughness).trim()}`;
+    }).join("\n");
+  }
+
+  function renderSections() {
+    sectionsEditor.textContent = "";
+    sectionModels.forEach((section, sectionIndex) => {
+      const card = makeElement("fieldset", "section-card");
+      card.setAttribute("data-section-index", String(sectionIndex));
+      card.appendChild(makeElement("legend", "", `Sezione ${sectionIndex + 1}`));
+      const chainageInput = makeInput(
+        "section-chainage",
+        section.chainage,
+        "number",
+        `section-${sectionIndex}-chainage`
+      );
+      appendField(card, "Progressiva (m)", chainageInput);
+      const heading = makeElement("div", "section-point-heading");
+      heading.appendChild(makeElement("span", "", "Ascissa x (m)"));
+      heading.appendChild(makeElement("span", "", "Quota z (m s.l.m.)"));
+      heading.appendChild(makeElement("span"));
+      card.appendChild(heading);
+      section.points.forEach((point, pointIndex) => {
+        const row = makeElement("div", "section-point-row");
+        row.setAttribute("data-point-index", String(pointIndex));
+        const xInput = makeInput(
+          "point-x",
+          point[0],
+          "number",
+          `section-${sectionIndex}-point-${pointIndex}-x`
+        );
+        xInput.setAttribute("aria-label", `Sezione ${sectionIndex + 1}, punto ${pointIndex + 1}, ascissa x in metri`);
+        xInput.placeholder = "x (m)";
+        const zInput = makeInput(
+          "point-z",
+          point[1],
+          "number",
+          `section-${sectionIndex}-point-${pointIndex}-z`
+        );
+        zInput.setAttribute("aria-label", `Sezione ${sectionIndex + 1}, punto ${pointIndex + 1}, quota z assoluta in m s.l.m.`);
+        zInput.placeholder = "z (m s.l.m.)";
+        const removeButton = makeElement("button", "remove-point", "Elimina punto");
+        removeButton.type = "button";
+        row.appendChild(xInput);
+        row.appendChild(zInput);
+        row.appendChild(removeButton);
+        card.appendChild(row);
+      });
+      const addButton = makeElement("button", "add-point", "Aggiungi punto");
+      addButton.type = "button";
+      card.appendChild(addButton);
+      const roughnessInput = makeInput(
+        "section-roughness",
+        section.roughness,
+        "text",
+        `section-${sectionIndex}-roughness`
+      );
+      roughnessInput.spellcheck = false;
+      appendField(card, "Coefficienti di scabrezza (uno per segmento)", roughnessInput);
+      sectionsEditor.appendChild(card);
+    });
+    syncSectionsText();
+    updateEditorState();
+  }
+
+  function handleSectionInput(event) {
+    const card = event.target.closest(".section-card");
+    if (!card) {
+      return;
+    }
+    const section = sectionModels[Number(card.getAttribute("data-section-index"))];
+    if (!section) {
+      return;
+    }
+    if (event.target.classList.contains("section-chainage")) {
+      section.chainage = event.target.value;
+    } else if (event.target.classList.contains("section-roughness")) {
+      section.roughness = event.target.value;
+    } else if (event.target.classList.contains("point-x") || event.target.classList.contains("point-z")) {
+      const row = event.target.closest(".section-point-row");
+      const point = section.points[Number(row.getAttribute("data-point-index"))];
+      if (!point) {
+        return;
+      }
+      point[event.target.classList.contains("point-x") ? 0 : 1] = event.target.value;
+    } else {
+      return;
+    }
+    syncSectionsText();
+  }
+
+  function handleSectionClick(event) {
+    const button = event.target.closest("button");
+    if (!button) {
+      return;
+    }
+    const card = button.closest(".section-card");
+    if (!card) {
+      return;
+    }
+    const section = sectionModels[Number(card.getAttribute("data-section-index"))];
+    if (!section) {
+      return;
+    }
+    if (button.classList.contains("add-point")) {
+      if (section.points.length >= 10) {
+        return;
+      }
+      const lastPoint = section.points[section.points.length - 1];
+      const lastX = Number(lastPoint[0]);
+      section.points.push([
+        Number.isFinite(lastX) ? String(lastX + 1) : "",
+        lastPoint[1]
+      ]);
+    } else if (button.classList.contains("remove-point")) {
+      if (section.points.length <= 3) {
+        return;
+      }
+      const row = button.closest(".section-point-row");
+      section.points.splice(Number(row.getAttribute("data-point-index")), 1);
+    } else {
+      return;
+    }
+    renderSections();
   }
 
   function renderResults(data) {
@@ -255,6 +541,9 @@
   async function calcola(event) {
     if (event) {
       event.preventDefault();
+    }
+    if (calculationModeInput.value !== "uniform") {
+      return;
     }
     errorBox.hidden = true;
     errorBox.textContent = "";
@@ -473,9 +762,16 @@
     if (event) {
       event.preventDefault();
     }
-    const payload = profilePayload();
+    if (calculationModeInput.value === "uniform") {
+      return;
+    }
     lastProfilePayload = null;
     setReportButtonsDisabled(true);
+    if (calculationModeInput.value === "variable" && !resizeSectionsToCount(true)) {
+      reportStatus.textContent = "Correggi il numero di sezioni e riprova.";
+      return;
+    }
+    const payload = profilePayload();
     reportStatus.className = "nota";
     reportStatus.textContent = "Calcolo del profilo in corso.";
     profileErrorBox.hidden = true;
@@ -567,25 +863,58 @@
     const nextSystem = roughnessSystemInput.value;
     if (nextSystem !== previousRoughnessSystem) {
       roughnessInput.value = convertCoefficientList(roughnessInput.value);
-      sectionsInput.value = convertSectionsText(sectionsInput.value);
+      sectionModels.forEach(section => {
+        section.roughness = convertCoefficientList(section.roughness, ", ");
+      });
+      renderSections();
     }
     previousRoughnessSystem = nextSystem;
     updateRoughnessLabel();
-    calcola();
-    calcolaProfilo();
+    if (calculationModeInput.value === "uniform") {
+      calcola();
+    } else {
+      calcolaProfilo();
+    }
+  });
+
+  calculationModeInput.addEventListener("change", () => {
+    updateCalculationMode();
+    lastProfilePayload = null;
+    setReportButtonsDisabled(true);
+    profileErrorBox.hidden = true;
+    errorBox.hidden = true;
+    if (calculationModeInput.value === "uniform") {
+      calcola();
+    } else {
+      calcolaProfilo();
+    }
   });
 
   profileModeInput.addEventListener("change", () => {
     updateProfileMode();
-    calcolaProfilo();
+    if (calculationModeInput.value !== "uniform") {
+      calcolaProfilo();
+    }
   });
 
+  sectionCountInput.addEventListener("change", () => {
+    resizeSectionsToCount(true);
+  });
+  sectionsEditor.addEventListener("input", handleSectionInput);
+  sectionsEditor.addEventListener("click", handleSectionClick);
+
+  sectionModels = parseSectionsText(sectionsInput.value);
+  sectionCountInput.value = String(sectionModels.length);
+  renderSections();
   updateRoughnessLabel();
-  updateProfileMode();
+  updateCalculationMode();
   form.addEventListener("submit", calcola);
   profileForm.addEventListener("submit", calcolaProfilo);
   docxButton.addEventListener("click", scaricaDocx);
   pdfButton.addEventListener("click", scaricaPdf);
-  calcola();
-  calcolaProfilo();
+  if (calculationModeInput.value === "uniform") {
+    calcola();
+  } else {
+    calcolaProfilo();
+  }
 })();

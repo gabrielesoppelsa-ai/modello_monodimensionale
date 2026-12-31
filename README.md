@@ -22,12 +22,12 @@ Si apre automaticamente il browser all'indirizzo locale `http://127.0.0.1:8765/`
 
 Nella maschera:
 
-1. scrivi un punto per riga nel formato `x, z`, usando il punto per i decimali;
-2. inserisci da 3 a 10 punti ordinati da sinistra a destra, con ascisse non decrescenti;
-3. inserisci la quota del pelo libero `H` in metri;
-4. scegli il sistema di scabrezza **Gauckler–Strickler `K_s`** (predefinito) oppure **Manning `n`** e inserisci un coefficiente per ogni segmento, nello stesso ordine; cambiando sistema, i valori vengono convertiti automaticamente e il loro numero deve essere pari al numero di punti meno uno;
-5. inserisci la cadente di attrito `S_f` in m/m; per il moto uniforme può essere assunta uguale alla pendenza del fondo;
-6. premi **Calcola sezione** per vedere il disegno, i risultati geometrici e la portata.
+1. scegli nel menu **Tipo di calcolo** la verifica di una sezione a moto uniforme, il moto permanente variato in canale prismatico oppure quello con sezioni variabili;
+2. per la sezione singola, scrivi un punto per riga nel formato `x, z`, usando il punto per i decimali; per le sezioni variabili compila invece le schede generate dal numero di sezioni inserito;
+3. inserisci da 3 a 10 punti ordinati da sinistra a destra, con ascisse non decrescenti e quote `z` assolute in **m s.l.m.**;
+4. inserisci la quota del pelo libero `H` in m s.l.m.;
+5. scegli il sistema di scabrezza **Gauckler–Strickler `K_s`** (predefinito) oppure **Manning `n`** e inserisci un coefficiente per ogni segmento, nello stesso ordine; cambiando sistema, i valori vengono convertiti automaticamente e il loro numero deve essere pari al numero di punti meno uno;
+6. per il moto uniforme inserisci la cadente di attrito `S_f` in m/m e premi **Calcola sezione**; per il moto variato compila i dati del profilo e premi **Calcola profilo**.
 
 I coefficienti di scabrezza, la cadente e gli altri valori iniziali sono **valori didattici modificabili**, non valori impostati per un caso reale.
 
@@ -45,7 +45,7 @@ Punti della sezione:
 Valori iniziali:
 
 ```text
-H = 2.5 m
+H = 2.5 m s.l.m.
 K_s = 28.57142857142857, 40, 28.57142857142857 m^(1/3)/s
 n corrispondenti = 0.035, 0.025, 0.035 s/m^(1/3)
 S_f = 0.0005 m/m
@@ -81,7 +81,7 @@ Le porzioni asciutte hanno perimetro bagnato nullo e non contribuiscono a `n_eq`
 
 ## Profilo di rigurgito
 
-Sono disponibili due modalità: **canale prismatico** e **sezioni variabili lungo il canale**. In entrambe, le progressive di calcolo crescono **da valle verso monte** e il livello assegnato a valle è la condizione al contorno.
+Il menu **Tipo di calcolo** separa la verifica a moto uniforme dalle due modalità di moto permanente variato: **canale prismatico** e **sezioni variabili lungo il canale**. In entrambe le modalità di profilo, le progressive di calcolo crescono **da valle verso monte** e il livello assegnato a valle è la condizione al contorno.
 
 La rappresentazione segue la convenzione richiesta: **da monte a valle, da sinistra a destra**. La tabella parte dalla sezione di monte e termina a valle; nel disegno monte è a sinistra, valle a destra e una freccia indica il senso del moto da sinistra a destra. Questa convenzione grafica non modifica l'ordine di calcolo Standard Step né i risultati.
 
@@ -93,7 +93,7 @@ Valori iniziali modificabili:
 
 ```text
 Q = 10 m³/s
-H a valle = 2.5 m
+H a valle = 2.5 m s.l.m.
 Lunghezza = 1000 m
 Numero di tratti = 20
 Pendenza del fondo i₀ = 0.0005 m/m
@@ -122,15 +122,15 @@ K_s_eq          31.937809092  31.570140828 m^(1/3)/s
 
 ### Sezioni variabili lungo il canale
 
-Nella modalità **Sezioni variabili** ogni riga descrive una sezione nel formato:
+Nella modalità **Sezioni variabili** il campo **Numero di sezioni** genera una scheda per ogni sezione. Ogni scheda contiene la progressiva, le righe dei punti `x,z` e i coefficienti di scabrezza; si possono aggiungere o eliminare punti con i pulsanti della scheda. Servono da 2 a 101 sezioni, da 3 a 10 punti per sezione e un coefficiente per ogni segmento. Le ascisse `x` sono in metri e le quote `z` sono **assolute in m s.l.m.**; il livello assegnato a valle si applica alla progressiva minima. Le schede possono essere compilate in qualsiasi ordine e vengono riordinate automaticamente per il calcolo. Il selettore Gauckler–Strickler / Manning e la conversione automatica valgono anche per queste schede.
+
+Per compatibilità con le API precedenti, le schede sono serializzate nel formato:
 
 ```text
 progressiva | x,z; x,z; … | coefficienti di scabrezza
 ```
 
-Servono da 2 a 101 sezioni, da 3 a 10 punti per sezione e un coefficiente per ogni segmento. Le quote sono assolute e il livello assegnato a valle si applica alla progressiva minima. Le righe possono essere incollate da monte a valle e vengono riordinate automaticamente per il calcolo. Il selettore Gauckler–Strickler / Manning e la conversione automatica valgono anche per queste righe.
-
-Esempio didattico iniziale:
+I valori iniziali delle tre schede sono equivalenti a:
 
 ```text
 1000 | -5.0,3.5; 0.0,0.5; 5.0,0.5; 8.5,3.5 | 30,35,30
@@ -138,7 +138,7 @@ Esempio didattico iniziale:
 0 | -5.5,3.0; 0.0,0.0; 5.5,0.0; 9.5,3.0 | 28.57142857142857,40,28.57142857142857
 ```
 
-Con `Q = 10 m³/s`, livello a valle `2.5 m` e `alpha = 1`, i risultati attesi, già ordinati da monte a valle, sono:
+Con `Q = 10 m³/s`, livello a valle `2.5 m s.l.m.` e `alpha = 1`, i risultati attesi, già ordinati da monte a valle, sono:
 
 ```text
 Progressiva     1000 m    500 m     0 m
