@@ -25,11 +25,11 @@ Nella maschera:
 1. scrivi un punto per riga nel formato `x, z`, usando il punto per i decimali;
 2. inserisci da 3 a 10 punti ordinati da sinistra a destra, con ascisse non decrescenti;
 3. inserisci la quota del pelo libero `H` in metri;
-4. inserisci un coefficiente di Manning `n` per ogni segmento tra punti consecutivi, nello stesso ordine; il numero di coefficienti deve essere pari al numero di punti meno uno;
+4. scegli il sistema di scabrezza **Gauckler–Strickler `K_s`** (predefinito) oppure **Manning `n`** e inserisci un coefficiente per ogni segmento, nello stesso ordine; cambiando sistema, i valori vengono convertiti automaticamente e il loro numero deve essere pari al numero di punti meno uno;
 5. inserisci la cadente di attrito `S_f` in m/m; per il moto uniforme può essere assunta uguale alla pendenza del fondo;
 6. premi **Calcola sezione** per vedere il disegno, i risultati geometrici e la portata.
 
-I coefficienti `n`, la cadente e gli altri valori iniziali sono **valori didattici modificabili**, non valori impostati per un caso reale.
+I coefficienti di scabrezza, la cadente e gli altri valori iniziali sono **valori didattici modificabili**, non valori impostati per un caso reale.
 
 ## Esempio didattico: sezione e moto uniforme
 
@@ -46,7 +46,8 @@ Valori iniziali:
 
 ```text
 H = 2.5 m
-n = 0.035, 0.025, 0.035
+K_s = 28.57142857142857, 40, 28.57142857142857 m^(1/3)/s
+n corrispondenti = 0.035, 0.025, 0.035 s/m^(1/3)
 S_f = 0.0005 m/m
 ```
 
@@ -57,24 +58,30 @@ A = 23.645833 m²
 P = 14.887485 m
 R = 1.588303 m
 T = 13.416667 m
-n equivalente = 0.031675500
+K_s equivalente = 31.570140828 m^(1/3)/s
+n equivalente = 0.031675500 s/m^(1/3)
 Q = 22.723314 m³/s
 V = 0.960986 m/s
 ```
 
-La portata è calcolata con la formula di Manning:
+La portata è calcolata con le formule di Manning e Gauckler–Strickler:
 
 ```text
-n_eq = sqrt(sum(P_i * n_i²) / P)
-Q = (A / n_eq) * R^(2/3) * sqrt(S_f)
+K_s = 1/n
+n_i = 1/K_s,i                         se l'input è Strickler
+n_eq = sqrt(sum(P_i * n_i²) / P)     Einstein–Banks
+K_s,eq = 1/n_eq
+Q = K_s,eq * A * R^(2/3) * sqrt(S_f) = (A / n_eq) * R^(2/3) * sqrt(S_f)
 V = Q / A
 ```
+
+La conversione in `n_i` viene fatta prima di Einstein–Banks; non si calcola una media diretta dei coefficienti `K_s`.
 
 Le porzioni asciutte hanno perimetro bagnato nullo e non contribuiscono a `n_eq`. Se l'intera sezione è asciutta, la maschera mostra `Q = 0` e `V = 0`.
 
 ## Profilo di rigurgito
 
-La prima versione del profilo descrive un **canale prismatico**: la sezione e i coefficienti `n` inseriti sopra restano gli stessi in tutto il canale e vengono traslati verticalmente secondo la pendenza del fondo. Le progressive crescono **da valle verso monte** e il livello assegnato a valle è la condizione al contorno.
+La prima versione del profilo descrive un **canale prismatico**: la sezione e i coefficienti di scabrezza selezionati sopra restano gli stessi in tutto il canale e vengono traslati verticalmente secondo la pendenza del fondo. Le progressive crescono **da valle verso monte** e il livello assegnato a valle è la condizione al contorno.
 
 Valori iniziali modificabili:
 
@@ -104,6 +111,7 @@ Pelo libero     2.500000  2.627761 m
 Profondità      2.500000  2.127761 m
 Froude          0.101708  0.136247
 S_f             0.000096833  0.000175958
+K_s_eq          31.570140828  31.937809092 m^(1/3)/s
 ```
 
 Il disegno longitudinale usa **scale orizzontale e verticale diverse**. La tabella e il disegno si aggiornano con **Calcola profilo**.

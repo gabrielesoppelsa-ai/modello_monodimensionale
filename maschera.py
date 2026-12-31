@@ -95,27 +95,50 @@ def calculate(points_text: str, level_value: Any) -> Dict[str, Any]:
     }
 
 
-def parse_manning_values(text: str) -> List[float]:
-    """Legge i coefficienti di Manning separati da virgole o spazi."""
+def _parse_coefficients(text: str, name: str) -> List[float]:
     if not isinstance(text, str):
-        raise ValueError("I coefficienti di Manning devono essere forniti come testo")
+        raise ValueError(f"I coefficienti di {name} devono essere forniti come testo")
     parts = [part for part in re.split(r"[\s,;]+", text.strip()) if part]
     if not parts:
-        raise ValueError("Inserisci un coefficiente di Manning per porzione")
+        raise ValueError(f"Inserisci un coefficiente di {name} per porzione")
     values: List[float] = []
     for index, part in enumerate(parts, start=1):
         try:
             value = float(part)
         except ValueError:
             raise ValueError(
-                f"Il coefficiente di Manning {index} non è un numero valido"
+                f"Il coefficiente di {name} {index} non è un numero valido"
             ) from None
         if not math.isfinite(value) or value <= 0.0:
             raise ValueError(
-                f"Il coefficiente di Manning {index} deve essere finito e maggiore di zero"
+                f"Il coefficiente di {name} {index} deve essere finito e maggiore di zero"
             )
         values.append(value)
     return values
+
+
+def parse_manning_values(text: str) -> List[float]:
+    """Legge i coefficienti di Manning separati da virgole o spazi."""
+    return _parse_coefficients(text, "Manning")
+
+
+def parse_strickler_values(text: str) -> List[float]:
+    """Legge i coefficienti di Gauckler-Strickler separati da virgole o spazi."""
+    return _parse_coefficients(text, "Gauckler-Strickler")
+
+
+def parse_roughness_values(
+    text: str,
+    roughness_system: str,
+) -> Tuple[List[float], List[float]]:
+    """Restituisce i valori inseriti e la relativa conversione in Manning."""
+    if roughness_system == "manning":
+        values = parse_manning_values(text)
+        return values, list(values)
+    if roughness_system == "strickler":
+        values = parse_strickler_values(text)
+        return values, [1.0 / value for value in values]
+    raise ValueError("Il sistema di scabrezza deve essere 'strickler' o 'manning'")
 
 
 def parse_friction_slope(value: Any) -> float:
@@ -136,24 +159,31 @@ def calculate_flow(
     level_value: Any,
     manning_text: str,
     friction_slope_value: Any,
+    roughness_system: str = "manning",
 ) -> Dict[str, Any]:
-    """Calcola geometria e portata uniforme con scabrezza di Einstein-Banks."""
+    """Calcola la portata con coefficienti Manning o Gauckler-Strickler."""
     result = calculate(points_text, level_value)
-    manning_values = parse_manning_values(manning_text)
+    roughness_values, manning_values = parse_roughness_values(
+        manning_text,
+        roughness_system,
+    )
     friction_slope = parse_friction_slope(friction_slope_value)
     perimeters = result["portion_perimeters"]
     if len(manning_values) != len(perimeters):
         raise ValueError(
-            f"Servono {len(perimeters)} coefficienti di Manning, "
+            f"Servono {len(perimeters)} coefficienti di scabrezza, "
             f"uno per porzione; ricevuti {len(manning_values)}"
         )
 
+    result["roughness_system"] = roughness_system
+    result["roughness_values"] = roughness_values
     result["manning_values"] = manning_values
     result["friction_slope"] = friction_slope
     if result["is_dry"]:
         result.update(
             {
                 "equivalent_manning_n": None,
+                "equivalent_strickler_k": None,
                 "conveyance": 0.0,
                 "discharge": 0.0,
                 "velocity": 0.0,
@@ -171,6 +201,7 @@ def calculate_flow(
     result.update(
         {
             "equivalent_manning_n": roughness.manning_n,
+            "equivalent_strickler_k": roughness.strickler_k,
             "conveyance": conveyance,
             "discharge": discharge,
             "velocity": discharge / result["area"],
@@ -220,10 +251,19 @@ def calculate_profile(
     reach_count_value: Any,
     bed_slope_value: Any,
     alpha_value: Any,
+    roughness_system: str = "manning",
 ) -> Dict[str, Any]:
     """Calcola il profilo Standard Step di un canale prismatico."""
     points = parse_points(points_text)
-    manning_values = parse_manning_values(manning_text)
+    roughness_values, manning_values = parse_roughness_values(
+        manning_text,
+        roughness_system,
+    )
+    if len(manning_values) != len(points) - 1:
+        raise ValueError(
+            f"Servono {len(points) - 1} coefficienti di scabrezza, "
+            f"uno per porzione; ricevuti {len(manning_values)}"
+        )
     discharge = parse_positive_value(discharge_value, "La portata Q")
     downstream_level = parse_level(downstream_level_value)
     length = parse_positive_value(length_value, "La lunghezza del canale")
@@ -250,6 +290,9 @@ def calculate_profile(
         "reach_count": reach_count,
         "bed_slope": bed_slope,
         "alpha": alpha,
+        "roughness_system": roughness_system,
+        "roughness_values": roughness_values,
+        "manning_values": manning_values,
         "max_energy_residual": max(
             abs(state.energy_residual) for state in states
         ),
@@ -336,24 +379,39 @@ class MascheraHandler(BaseHTTPRequestHandler):
         if not isinstance(payload, dict):
             self._send_json(400, {"errore": "Il JSON deve essere un oggetto"})
             return
+        roughness_text = payload.get(
+            "roughness_text",
+            payload.get("manning_text", ""),
+        )
+        roughness_system = payload.get(
+            "roughness_system",
+            "strickler" if "roughness_text" in payload else "manning",
+        )
         try:
             if path == "/api/profilo":
                 result = calculate_profile(
                     payload.get("points_text", ""),
-                    payload.get("manning_text", ""),
+                    roughness_text,
                     payload.get("discharge", ""),
                     payload.get("downstream_level", ""),
                     payload.get("length", ""),
                     payload.get("reach_count", ""),
                     payload.get("bed_slope", ""),
                     payload.get("alpha", ""),
+                    roughness_system,
                 )
-            elif "manning_text" in payload or "friction_slope" in payload:
+            elif (
+                "roughness_text" in payload
+                or "roughness_system" in payload
+                or "manning_text" in payload
+                or "friction_slope" in payload
+            ):
                 result = calculate_flow(
                     payload.get("points_text", ""),
                     payload.get("level", ""),
-                    payload.get("manning_text", ""),
+                    roughness_text,
                     payload.get("friction_slope", ""),
+                    roughness_system,
                 )
             else:
                 result = calculate(

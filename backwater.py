@@ -9,7 +9,7 @@ con E = quota del pelo libero + alpha * V^2 / (2 g). La cadente di attrito
 e' quella di Manning, con scabrezza equivalente di Einstein-Banks ricalcolata
 al livello di ciascuna sezione. Sono esclusi gli urti e le perdite localizzate.
 Il numero di Froude restituito e' V / sqrt(g A / T); la condizione critica
-usa alpha * Fr^2 = 1.
+usa alpha * Fr^2 = 1. Ogni stato riporta n_eq e K_s,eq = 1 / n_eq.
 
 Il calcolo e' limitato ai profili subcritici con un unico livello critico.
 Se il livello critico non e' unico, se il profilo raggiunge il critico
@@ -102,6 +102,7 @@ class BackwaterState:
     friction_slope: float
     conveyance: float
     equivalent_manning_n: float
+    equivalent_strickler_k: float
     total_head: float
     energy_residual: float = 0.0
 
@@ -153,6 +154,7 @@ def _state(
         friction_slope=friction_slope,
         conveyance=conveyance,
         equivalent_manning_n=roughness.manning_n,
+        equivalent_strickler_k=roughness.strickler_k,
         total_head=total_head,
     )
 

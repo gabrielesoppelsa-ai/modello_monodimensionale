@@ -4,7 +4,11 @@
   const form = document.getElementById("form-calcolo");
   const pointsInput = document.getElementById("punti");
   const levelInput = document.getElementById("livello");
-  const manningInput = document.getElementById("manning");
+  const roughnessInput = document.getElementById("roughness");
+  const roughnessSystemInput = document.getElementById("roughness_system");
+  const roughnessLabel = document.getElementById("roughness-label");
+  const roughnessHelp = document.getElementById("roughness-help");
+  let previousRoughnessSystem = roughnessSystemInput.value;
   const frictionSlopeInput = document.getElementById("friction_slope");
   const button = document.getElementById("calcola");
   const errorBox = document.getElementById("errore");
@@ -36,6 +40,19 @@
     return String(Number(value.toFixed(2)));
   }
 
+  function formatEquivalent(value) {
+    return value === null ? "non calcolabile (sezione asciutta)" : formatCoefficient(value);
+  }
+
+  function updateRoughnessLabel() {
+    const strickler = roughnessSystemInput.value === "strickler";
+    const name = strickler ? "Gauckler–Strickler K_s" : "Manning n";
+    const symbol = strickler ? "K_s" : "n";
+    const unit = strickler ? "m^(1/3)/s" : "s/m^(1/3)";
+    roughnessLabel.textContent = `Coefficienti di ${name} (uno per porzione)`;
+    roughnessHelp.textContent = `Un valore ${symbol} in ${unit} per ogni segmento, nell'ordine sponda sinistra, fondo, sponda destra. Cambiando sistema, i valori vengono convertiti automaticamente con K_s = 1/n. Separali con virgole o vai a capo; serve un coefficiente per ogni segmento (punti meno uno).`;
+  }
+
   function renderResults(data) {
     const lines = [
       `Stato: ${data.is_dry ? "sezione asciutta" : "sezione bagnata"}`,
@@ -60,12 +77,14 @@
       });
     }
     if (data.discharge !== undefined) {
+      const inputName = data.roughness_system === "strickler" ? "Gauckler–Strickler K_s" : "Manning n";
       lines.push(
         "",
         "Moto uniforme:",
         `  Cadente di attrito S_f: ${formatNumber(data.friction_slope)} m/m`,
-        `  Coefficienti n inseriti: ${data.manning_values.map(formatCoefficient).join(", ")}`,
-        `  n equivalente Einstein–Banks: ${data.equivalent_manning_n === null ? "non calcolabile (sezione asciutta)" : formatCoefficient(data.equivalent_manning_n)}`,
+        `  Coefficienti ${inputName} inseriti: ${data.roughness_values.map(formatCoefficient).join(", ")}`,
+        `  K_s equivalente Einstein–Banks [m^(1/3)/s]: ${formatEquivalent(data.equivalent_strickler_k)}`,
+        `  n equivalente Einstein–Banks [s/m^(1/3)]: ${formatEquivalent(data.equivalent_manning_n)}`,
         `  Convoglianza K: ${formatNumber(data.conveyance)} m³/s`,
         `  Portata Q: ${formatNumber(data.discharge)} m³/s`,
         `  Velocità media V: ${formatNumber(data.velocity)} m/s`
@@ -197,7 +216,8 @@
         body: JSON.stringify({
           points_text: pointsInput.value,
           level: levelInput.value,
-          manning_text: manningInput.value,
+          roughness_text: roughnessInput.value,
+          roughness_system: roughnessSystemInput.value,
           friction_slope: frictionSlopeInput.value
         })
       });
@@ -224,14 +244,16 @@
   }
 
   function renderProfile(data) {
+    const inputName = data.roughness_system === "strickler" ? "Gauckler–Strickler K_s" : "Manning n";
     const lines = [
       "Profilo Standard Step da valle verso monte:",
       `  Portata Q: ${formatNumber(data.discharge)} m³/s`,
       `  Pendenza del fondo i₀: ${formatCoefficient(data.bed_slope)} m/m`,
       `  Coefficiente di energia α: ${formatNumber(data.alpha)}`,
+      `  Coefficienti ${inputName} inseriti: ${data.roughness_values.map(formatCoefficient).join(", ")}`,
       `  Errore massimo sull'energia: ${Number(data.max_energy_residual).toExponential(3)} m`,
       "",
-      "Progressiva  Fondo  Pelo libero  Profondità  Velocità  Froude  S_f"
+      "Progressiva  Fondo  Pelo libero  Profondità  Velocità  Froude  S_f  K_s_eq"
     ];
     data.profile.forEach(state => {
       lines.push(
@@ -241,7 +263,8 @@
         `${formatNumber(state.depth).padStart(10)}  ` +
         `${formatNumber(state.velocity).padStart(8)}  ` +
         `${formatNumber(state.froude).padStart(6)}  ` +
-        formatCoefficient(state.friction_slope)
+        `${formatCoefficient(state.friction_slope)}  ` +
+        formatCoefficient(state.equivalent_strickler_k)
       );
     });
     profileResults.textContent = lines.join("\n");
@@ -350,7 +373,8 @@
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({
           points_text: pointsInput.value,
-          manning_text: manningInput.value,
+          roughness_text: roughnessInput.value,
+          roughness_system: roughnessSystemInput.value,
           discharge: profileFields.discharge.value,
           downstream_level: profileFields.downstreamLevel.value,
           length: profileFields.length.value,
@@ -381,6 +405,24 @@
     }
   }
 
+  roughnessSystemInput.addEventListener("change", () => {
+    const nextSystem = roughnessSystemInput.value;
+    if (nextSystem !== previousRoughnessSystem) {
+      const parts = roughnessInput.value.trim().split(/[\s,;]+/).filter(part => part);
+      const values = parts.map(part => Number(part));
+      if (parts.length > 0 && values.every(value => Number.isFinite(value) && value > 0)) {
+        roughnessInput.value = values
+          .map(value => String(Number((1 / value).toFixed(12))))
+          .join("\n");
+      }
+    }
+    previousRoughnessSystem = nextSystem;
+    updateRoughnessLabel();
+    calcola();
+    calcolaProfilo();
+  });
+
+  updateRoughnessLabel();
   form.addEventListener("submit", calcola);
   profileForm.addEventListener("submit", calcolaProfilo);
   calcola();

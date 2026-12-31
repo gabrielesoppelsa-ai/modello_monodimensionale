@@ -12,11 +12,13 @@ from maschera import (
     parse_manning_values,
     parse_points,
     parse_reach_count,
+    parse_strickler_values,
 )
 
 
 POINTS_TEXT = "-5.5, 3.0\n0.0, 0.0\n5.5, 0.0\n9.5, 3.0"
 MANNING_TEXT = "0.035\n0.025\n0.035"
+STRICKLER_TEXT = "28.57142857142857\n40\n28.57142857142857"
 FRICTION_SLOPE = "0.0005"
 PROFILE_PAYLOAD = {
     "points_text": POINTS_TEXT,
@@ -31,15 +33,21 @@ PROFILE_PAYLOAD = {
 
 
 def profile_from_payload(payload):
+    roughness_text = (
+        payload["roughness_text"]
+        if "roughness_text" in payload
+        else payload["manning_text"]
+    )
     return calculate_profile(
         payload["points_text"],
-        payload["manning_text"],
+        roughness_text,
         payload["discharge"],
         payload["downstream_level"],
         payload["length"],
         payload["reach_count"],
         payload["bed_slope"],
         payload["alpha"],
+        payload.get("roughness_system", "manning"),
     )
 
 
@@ -81,6 +89,16 @@ class TestInputMaschera(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     parse_manning_values(text)
 
+    def test_parse_strickler_values(self):
+        self.assertEqual(
+            parse_strickler_values("28.57142857142857, 40; 28.57142857142857"),
+            [28.57142857142857, 40.0, 28.57142857142857],
+        )
+        for text in ("", "40, 0", "40, -20", "40, nan", "40, abc"):
+            with self.subTest(text=text):
+                with self.assertRaises(ValueError):
+                    parse_strickler_values(text)
+
     def test_calculate_flow_einstein_banks(self):
         result = calculate_flow(POINTS_TEXT, "2.5", MANNING_TEXT, FRICTION_SLOPE)
         perimeters = result["portion_perimeters"]
@@ -101,10 +119,29 @@ class TestInputMaschera(unittest.TestCase):
         self.assertAlmostEqual(result["velocity"], expected_q / result["area"])
         self.assertAlmostEqual(result["conveyance"], expected_q / math.sqrt(0.0005))
 
+    def test_calculate_flow_strickler(self):
+        result = calculate_flow(
+            POINTS_TEXT,
+            "2.5",
+            STRICKLER_TEXT,
+            FRICTION_SLOPE,
+            "strickler",
+        )
+        self.assertEqual(result["roughness_system"], "strickler")
+        self.assertEqual(result["roughness_values"][0], 28.57142857142857)
+        self.assertAlmostEqual(result["discharge"], 22.72331399326511)
+        self.assertAlmostEqual(result["equivalent_manning_n"], 0.031675500133112815)
+        self.assertAlmostEqual(result["equivalent_strickler_k"], 31.570140828009336)
+        self.assertAlmostEqual(
+            result["equivalent_strickler_k"],
+            1.0 / result["equivalent_manning_n"],
+        )
+
     def test_calculate_flow_sezione_asciutta(self):
         result = calculate_flow(POINTS_TEXT, "-0.5", MANNING_TEXT, FRICTION_SLOPE)
         self.assertTrue(result["is_dry"])
         self.assertIsNone(result["equivalent_manning_n"])
+        self.assertIsNone(result["equivalent_strickler_k"])
         self.assertEqual(result["discharge"], 0.0)
         self.assertEqual(result["velocity"], 0.0)
         self.assertEqual(result["conveyance"], 0.0)
@@ -116,6 +153,8 @@ class TestInputMaschera(unittest.TestCase):
             calculate_flow(POINTS_TEXT, "2.5", MANNING_TEXT, "-0.0005")
         with self.assertRaises(ValueError):
             calculate_flow(POINTS_TEXT, "2.5", "0.035, 0, 0.035", FRICTION_SLOPE)
+        with self.assertRaises(ValueError):
+            calculate_flow(POINTS_TEXT, "2.5", MANNING_TEXT, FRICTION_SLOPE, "invalid")
 
     def test_parse_reach_count(self):
         self.assertEqual(parse_reach_count("20"), 20)
@@ -131,6 +170,21 @@ class TestInputMaschera(unittest.TestCase):
         self.assertAlmostEqual(result["profile"][-1]["water_level"], 2.627760622470376)
         self.assertAlmostEqual(result["profile"][-1]["depth"], 2.127760622470376)
         self.assertLess(result["max_energy_residual"], 1e-6)
+
+    def test_calculate_profile_strickler(self):
+        payload = dict(
+            PROFILE_PAYLOAD,
+            manning_text=STRICKLER_TEXT,
+            roughness_system="strickler",
+        )
+        result = profile_from_payload(payload)
+        self.assertEqual(result["roughness_system"], "strickler")
+        self.assertEqual(result["roughness_values"][1], 40.0)
+        self.assertAlmostEqual(result["profile"][-1]["water_level"], 2.627760622470376)
+        self.assertAlmostEqual(
+            result["profile"][-1]["equivalent_strickler_k"],
+            1.0 / result["profile"][-1]["equivalent_manning_n"],
+        )
 
     def test_calculate_profile_input_non_validi(self):
         for overrides in (
@@ -180,9 +234,11 @@ class TestServerMaschera(unittest.TestCase):
         for path, marker in (
             ("/", b"form-calcolo"),
             ("/", b"form-profilo"),
+            ("/", b"roughness_system"),
             ("/maschera.css", b".contenitore"),
             ("/maschera.js", b"drawSection"),
             ("/maschera.js", b"drawProfile"),
+            ("/maschera.js", b"updateRoughnessLabel"),
         ):
             with self.subTest(path=path):
                 status, headers, body = self.request("GET", path)
@@ -220,6 +276,24 @@ class TestServerMaschera(unittest.TestCase):
         self.assertAlmostEqual(result["discharge"], 22.72331399326511)
         self.assertAlmostEqual(result["velocity"], 0.9609859662350002)
 
+    def test_api_calcola_portata_strickler(self):
+        status, _, body = self.request(
+            "POST",
+            "/api/calcola",
+            {
+                "points_text": POINTS_TEXT,
+                "level": "2.5",
+                "roughness_text": STRICKLER_TEXT,
+                "roughness_system": "strickler",
+                "friction_slope": FRICTION_SLOPE,
+            },
+        )
+        self.assertEqual(status, 200)
+        result = json.loads(body)
+        self.assertEqual(result["roughness_system"], "strickler")
+        self.assertAlmostEqual(result["discharge"], 22.72331399326511)
+        self.assertAlmostEqual(result["equivalent_strickler_k"], 31.570140828009336)
+
     def test_api_calcola_profilo(self):
         status, _, body = self.request(
             "POST",
@@ -232,6 +306,24 @@ class TestServerMaschera(unittest.TestCase):
         self.assertAlmostEqual(result["profile"][-1]["water_level"], 2.627760622470376)
         self.assertAlmostEqual(result["profile"][-1]["froude"], 0.13624680337506356)
         self.assertLess(result["max_energy_residual"], 1e-6)
+
+    def test_api_profilo_strickler(self):
+        payload = dict(
+            PROFILE_PAYLOAD,
+            roughness_text=STRICKLER_TEXT,
+            roughness_system="strickler",
+        )
+        payload.pop("manning_text")
+        status, _, body = self.request(
+            "POST",
+            "/api/profilo",
+            payload,
+        )
+        self.assertEqual(status, 200)
+        result = json.loads(body)
+        self.assertEqual(result["roughness_system"], "strickler")
+        self.assertAlmostEqual(result["profile"][-1]["water_level"], 2.627760622470376)
+        self.assertAlmostEqual(result["profile"][-1]["equivalent_strickler_k"], 31.937809091876534)
 
     def test_api_profilo_restituisce_errori_leggibili(self):
         payload = dict(PROFILE_PAYLOAD, reach_count="2.5")

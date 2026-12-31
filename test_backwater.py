@@ -134,6 +134,13 @@ class TestBackwater(unittest.TestCase):
         self.assertAlmostEqual(states[-1].water_level, 2.627760622470376, places=6)
         self.assertAlmostEqual(states[-1].depth, 2.127760622470376, places=6)
         self.assertAlmostEqual(states[-1].froude, 0.13624680337506356, places=6)
+        self.assertAlmostEqual(states[0].equivalent_strickler_k, 31.570140828009336)
+        self.assertAlmostEqual(states[-1].equivalent_strickler_k, 31.937809091876534)
+        for state in states:
+            self.assertAlmostEqual(
+                state.equivalent_strickler_k,
+                1.0 / state.equivalent_manning_n,
+            )
         self.assertTrue(all(state.froude < 1.0 for state in states))
         self.assertLess(max(abs(state.energy_residual) for state in states), 1e-6)
 
