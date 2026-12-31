@@ -81,9 +81,13 @@ Le porzioni asciutte hanno perimetro bagnato nullo e non contribuiscono a `n_eq`
 
 ## Profilo di rigurgito
 
-La prima versione del profilo descrive un **canale prismatico**: la sezione e i coefficienti di scabrezza selezionati sopra restano gli stessi in tutto il canale e vengono traslati verticalmente secondo la pendenza del fondo. Le progressive di calcolo crescono **da valle verso monte** e il livello assegnato a valle è la condizione al contorno.
+Sono disponibili due modalità: **canale prismatico** e **sezioni variabili lungo il canale**. In entrambe, le progressive di calcolo crescono **da valle verso monte** e il livello assegnato a valle è la condizione al contorno.
 
 La rappresentazione segue la convenzione richiesta: **da monte a valle, da sinistra a destra**. La tabella parte dalla sezione di monte e termina a valle; nel disegno monte è a sinistra, valle a destra e una freccia indica il senso del moto da sinistra a destra. Questa convenzione grafica non modifica l'ordine di calcolo Standard Step né i risultati.
+
+### Canale prismatico
+
+La sezione e i coefficienti di scabrezza selezionati sopra restano gli stessi in tutto il canale e vengono traslati verticalmente secondo la pendenza del fondo.
 
 Valori iniziali modificabili:
 
@@ -116,14 +120,45 @@ S_f             0.000175958  0.000096833
 K_s_eq          31.937809092  31.570140828 m^(1/3)/s
 ```
 
+### Sezioni variabili lungo il canale
+
+Nella modalità **Sezioni variabili** ogni riga descrive una sezione nel formato:
+
+```text
+progressiva | x,z; x,z; … | coefficienti di scabrezza
+```
+
+Servono da 2 a 101 sezioni, da 3 a 10 punti per sezione e un coefficiente per ogni segmento. Le quote sono assolute e il livello assegnato a valle si applica alla progressiva minima. Le righe possono essere incollate da monte a valle e vengono riordinate automaticamente per il calcolo. Il selettore Gauckler–Strickler / Manning e la conversione automatica valgono anche per queste righe.
+
+Esempio didattico iniziale:
+
+```text
+1000 | -5.0,3.5; 0.0,0.5; 5.0,0.5; 8.5,3.5 | 30,35,30
+500 | -5.5,3.25; 0.0,0.25; 5.5,0.25; 9.5,3.25 | 28.57142857142857,40,28.57142857142857
+0 | -5.5,3.0; 0.0,0.0; 5.5,0.0; 9.5,3.0 | 28.57142857142857,40,28.57142857142857
+```
+
+Con `Q = 10 m³/s`, livello a valle `2.5 m` e `alpha = 1`, i risultati attesi, già ordinati da monte a valle, sono:
+
+```text
+Progressiva     1000 m    500 m     0 m
+Fondo           0.500000  0.250000  0.000000 m
+Pelo libero     2.636525  2.554641  2.500000 m
+Profondità      2.136525  2.304641  2.500000 m
+Froude          0.149467  0.117970  0.101708
+K_s_eq          31.740644652  31.752449205  31.570140828
+```
+
+L'errore massimo sul bilancio dell'energia è inferiore a `3e-08 m`.
+
 Il disegno longitudinale usa **scale orizzontale e verticale diverse**. La tabella e il disegno si aggiornano con **Calcola profilo**.
 
-Limiti di questa versione:
+Limiti comuni alle due modalità:
 
 - sono calcolati soltanto profili subcritici con un unico livello critico;
 - non sono incluse perdite localizzate, urti, opere idrauliche ed esondazioni;
 - se il profilo diventa critico o richiede un livello oltre la sommità, il programma si interrompe con un messaggio invece di forzare una soluzione;
-- l’uso di sezioni variabili lungo il canale e di scabrezza diversa da tratto a tratto sarà introdotto in un passo successivo.
+- il calcolo è effettuato soltanto nelle sezioni inserite; non vengono interpolate sezioni aggiuntive.
 
 Per usare un'altra porta o evitare l'apertura automatica del browser:
 
@@ -139,4 +174,4 @@ Premi **Ctrl+C** nel terminale per chiudere l'applicazione.
 python3 -m unittest discover -v
 ```
 
-La maschera usa `geometry.py` per la geometria, `roughness.py` per scabrezza e portata e `backwater.py` per i profili Standard Step. I test comprendono moto uniforme, profili M1 e M2, bilancio dell'energia, input non validi, flusso supercritico ed esondazione.
+La maschera usa `geometry.py` per la geometria, `roughness.py` per scabrezza e portata e `backwater.py` per i profili Standard Step. I test comprendono moto uniforme, profili M1 e M2, sezioni prismatiche e variabili, conversione Manning/Strickler, bilancio dell'energia, input non validi, flusso supercritico ed esondazione.

@@ -8,11 +8,13 @@ from maschera import (
     calculate,
     calculate_flow,
     calculate_profile,
+    calculate_variable_profile,
     create_server,
     parse_manning_values,
     parse_points,
     parse_reach_count,
     parse_strickler_values,
+    parse_variable_sections,
 )
 
 
@@ -28,6 +30,21 @@ PROFILE_PAYLOAD = {
     "length": "1000",
     "reach_count": "20",
     "bed_slope": "0.0005",
+    "alpha": "1.0",
+}
+VARIABLE_SECTIONS_TEXT = (
+    "1000 | -5.0,3.5; 0.0,0.5; 5.0,0.5; 8.5,3.5 | 30,35,30\n"
+    "500 | -5.5,3.25; 0.0,0.25; 5.5,0.25; 9.5,3.25 | "
+    "28.57142857142857,40,28.57142857142857\n"
+    "0 | -5.5,3.0; 0.0,0.0; 5.5,0.0; 9.5,3.0 | "
+    "28.57142857142857,40,28.57142857142857"
+)
+VARIABLE_PAYLOAD = {
+    "profile_mode": "variable",
+    "sections_text": VARIABLE_SECTIONS_TEXT,
+    "roughness_system": "strickler",
+    "discharge": "10",
+    "downstream_level": "2.5",
     "alpha": "1.0",
 }
 
@@ -48,6 +65,16 @@ def profile_from_payload(payload):
         payload["bed_slope"],
         payload["alpha"],
         payload.get("roughness_system", "manning"),
+    )
+
+
+def variable_profile_from_payload(payload):
+    return calculate_variable_profile(
+        payload["sections_text"],
+        payload.get("roughness_system", "strickler"),
+        payload["discharge"],
+        payload["downstream_level"],
+        payload["alpha"],
     )
 
 
@@ -186,6 +213,46 @@ class TestInputMaschera(unittest.TestCase):
             1.0 / result["profile"][-1]["equivalent_manning_n"],
         )
 
+    def test_parse_variable_sections(self):
+        sections, metadata = parse_variable_sections(
+            VARIABLE_SECTIONS_TEXT,
+            "strickler",
+        )
+        self.assertEqual([section.chainage for section in sections], [0.0, 500.0, 1000.0])
+        self.assertAlmostEqual(sections[-1].manning_values[0], 1.0 / 30.0)
+        self.assertEqual(metadata[0]["roughness_values"][1], 40.0)
+        self.assertEqual(metadata[-1]["points"][0], [-5.0, 3.5])
+
+    def test_calculate_variable_profile(self):
+        result = variable_profile_from_payload(VARIABLE_PAYLOAD)
+        self.assertEqual(result["profile_mode"], "variable")
+        self.assertEqual(result["reach_count"], 2)
+        self.assertEqual(result["length"], 1000.0)
+        self.assertEqual(len(result["input_sections"]), 3)
+        self.assertEqual(len(result["profile"]), 3)
+        upstream = result["profile"][-1]
+        self.assertAlmostEqual(upstream["water_level"], 2.6365245537002817)
+        self.assertAlmostEqual(upstream["depth"], 2.1365245537002817)
+        self.assertAlmostEqual(upstream["froude"], 0.14946663417895537)
+        self.assertAlmostEqual(upstream["equivalent_strickler_k"], 31.740644651937018)
+        self.assertLess(result["max_energy_residual"], 1e-6)
+
+    def test_variable_sections_input_non_validi(self):
+        rows = VARIABLE_SECTIONS_TEXT.splitlines()
+        cases = (
+            rows[2],
+            rows[0] + " | extra\n" + rows[1],
+            rows[2] + "\n" + rows[2],
+            rows[2].rsplit("|", 1)[0] + "| 30\n" + rows[1],
+            "0 | 0,0; 1,0 | 30\n" + rows[1],
+        )
+        for text in cases:
+            with self.subTest(text=text):
+                with self.assertRaises(ValueError):
+                    parse_variable_sections(text, "strickler")
+        with self.assertRaises(ValueError):
+            parse_variable_sections(VARIABLE_SECTIONS_TEXT, "invalid")
+
     def test_calculate_profile_input_non_validi(self):
         for overrides in (
             {"discharge": "0"},
@@ -235,10 +302,13 @@ class TestServerMaschera(unittest.TestCase):
             ("/", b"form-calcolo"),
             ("/", b"form-profilo"),
             ("/", b"roughness_system"),
+            ("/", b"profile_mode"),
+            ("/", b"sections_text"),
             ("/maschera.css", b".contenitore"),
             ("/maschera.js", b"drawSection"),
             ("/maschera.js", b"drawProfile"),
             ("/maschera.js", b"updateRoughnessLabel"),
+            ("/maschera.js", b"updateProfileMode"),
             ("/maschera.js", b"Profilo in direzione del moto"),
             ("/maschera.js", b"senso del moto: da monte a valle"),
             ("/maschera.js", b"da sinistra a destra"),
@@ -327,6 +397,39 @@ class TestServerMaschera(unittest.TestCase):
         self.assertEqual(result["roughness_system"], "strickler")
         self.assertAlmostEqual(result["profile"][-1]["water_level"], 2.627760622470376)
         self.assertAlmostEqual(result["profile"][-1]["equivalent_strickler_k"], 31.937809091876534)
+
+    def test_api_profilo_variabile_strickler(self):
+        status, _, body = self.request(
+            "POST",
+            "/api/profilo",
+            VARIABLE_PAYLOAD,
+        )
+        self.assertEqual(status, 200)
+        result = json.loads(body)
+        self.assertEqual(result["profile_mode"], "variable")
+        self.assertEqual(result["roughness_system"], "strickler")
+        self.assertEqual(len(result["input_sections"]), 3)
+        self.assertEqual(
+            [section["chainage"] for section in result["input_sections"]],
+            [0.0, 500.0, 1000.0],
+        )
+        self.assertAlmostEqual(result["profile"][-1]["water_level"], 2.6365245537002817)
+        self.assertAlmostEqual(result["profile"][-1]["equivalent_strickler_k"], 31.740644651937018)
+
+    def test_api_profilo_variabile_default_strickler(self):
+        payload = dict(VARIABLE_PAYLOAD)
+        payload.pop("profile_mode")
+        payload.pop("roughness_system")
+        status, _, body = self.request(
+            "POST",
+            "/api/profilo",
+            payload,
+        )
+        self.assertEqual(status, 200)
+        result = json.loads(body)
+        self.assertEqual(result["profile_mode"], "variable")
+        self.assertEqual(result["roughness_system"], "strickler")
+        self.assertAlmostEqual(result["profile"][-1]["water_level"], 2.6365245537002817)
 
     def test_api_profilo_restituisce_errori_leggibili(self):
         payload = dict(PROFILE_PAYLOAD, reach_count="2.5")

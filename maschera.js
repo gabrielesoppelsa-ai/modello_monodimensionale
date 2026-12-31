@@ -19,6 +19,10 @@
   const profileErrorBox = document.getElementById("errore-profilo");
   const profileResults = document.getElementById("risultati-profilo");
   const profileCanvas = document.getElementById("canvas-profilo");
+  const profileModeInput = document.getElementById("profile_mode");
+  const variableSections = document.getElementById("variable-sections");
+  const sectionsInput = document.getElementById("sections_text");
+  const prismaticFields = document.querySelectorAll(".prismatic-field");
   const profileFields = {
     discharge: document.getElementById("profile_discharge"),
     downstreamLevel: document.getElementById("profile_downstream_level"),
@@ -51,6 +55,44 @@
     const unit = strickler ? "m^(1/3)/s" : "s/m^(1/3)";
     roughnessLabel.textContent = `Coefficienti di ${name} (uno per porzione)`;
     roughnessHelp.textContent = `Un valore ${symbol} in ${unit} per ogni segmento, nell'ordine sponda sinistra, fondo, sponda destra. Cambiando sistema, i valori vengono convertiti automaticamente con K_s = 1/n. Separali con virgole o vai a capo; serve un coefficiente per ogni segmento (punti meno uno).`;
+  }
+
+  function updateProfileMode() {
+    const variable = profileModeInput.value === "variable";
+    prismaticFields.forEach(field => {
+      field.hidden = variable;
+      const control = field.querySelector("input, textarea, select");
+      if (control) {
+        control.disabled = variable;
+      }
+    });
+    variableSections.hidden = !variable;
+    sectionsInput.disabled = !variable;
+  }
+
+  function convertCoefficientList(text, separator = "\n") {
+    const parts = text.trim().split(/[\s,;]+/).filter(part => part);
+    const values = parts.map(part => Number(part));
+    if (parts.length === 0 || !values.every(value => Number.isFinite(value) && value > 0)) {
+      return text;
+    }
+    return values
+      .map(value => String(Number((1 / value).toFixed(12))))
+      .join(separator);
+  }
+
+  function convertSectionsText(text) {
+    return text.split("\n").map(line => {
+      if (!line.trim()) {
+        return line;
+      }
+      const parts = line.split("|");
+      if (parts.length !== 3) {
+        return line;
+      }
+      const coefficients = convertCoefficientList(parts[2].trim(), ", ");
+      return `${parts[0].trim()} | ${parts[1].trim()} | ${coefficients}`;
+    }).join("\n");
   }
 
   function renderResults(data) {
@@ -245,16 +287,35 @@
 
   function renderProfile(data) {
     const inputName = data.roughness_system === "strickler" ? "Gauckler–Strickler K_s" : "Manning n";
+    const modeName = data.profile_mode === "variable" ? "Sezioni variabili" : "Canale prismatico";
     const lines = [
       "Profilo in direzione del moto: da monte a valle (da sinistra a destra)",
-      `  Portata Q: ${formatNumber(data.discharge)} m³/s`,
-      `  Pendenza del fondo i₀: ${formatCoefficient(data.bed_slope)} m/m`,
-      `  Coefficiente di energia α: ${formatNumber(data.alpha)}`,
-      `  Coefficienti ${inputName} inseriti: ${data.roughness_values.map(formatCoefficient).join(", ")}`,
+      `  Modalità: ${modeName}`,
+      `  Portata Q: ${formatNumber(data.discharge)} m³/s`
+    ];
+    if (data.bed_slope !== undefined) {
+      lines.push(`  Pendenza del fondo i₀: ${formatCoefficient(data.bed_slope)} m/m`);
+    }
+    lines.push(`  Coefficiente di energia α: ${formatNumber(data.alpha)}`);
+    if (data.roughness_values !== undefined) {
+      lines.push(`  Coefficienti ${inputName} inseriti: ${data.roughness_values.map(formatCoefficient).join(", ")}`);
+    }
+    if (data.input_sections !== undefined) {
+      lines.push("", "Dati delle sezioni inserite, da monte a valle:");
+      data.input_sections.slice().reverse().forEach(section => {
+        const points = section.points
+          .map(point => `(${formatNumber(point[0])}, ${formatNumber(point[1])})`)
+          .join("; ");
+        lines.push(`  Progressiva ${formatNumber(section.chainage)} m:`);
+        lines.push(`    Punti (x,z): ${points}`);
+        lines.push(`    ${inputName}: ${section.roughness_values.map(formatCoefficient).join(", ")}`);
+      });
+    }
+    lines.push(
       `  Errore massimo sull'energia: ${Number(data.max_energy_residual).toExponential(3)} m`,
       "",
       "Progressiva  Fondo  Pelo libero  Profondità  Velocità  Froude  S_f  K_s_eq"
-    ];
+    );
     data.profile.slice().reverse().forEach(state => {
       lines.push(
         `${formatNumber(state.chainage).padStart(10)}  ` +
@@ -394,6 +455,8 @@
           points_text: pointsInput.value,
           roughness_text: roughnessInput.value,
           roughness_system: roughnessSystemInput.value,
+          profile_mode: profileModeInput.value,
+          sections_text: sectionsInput.value,
           discharge: profileFields.discharge.value,
           downstream_level: profileFields.downstreamLevel.value,
           length: profileFields.length.value,
@@ -427,13 +490,8 @@
   roughnessSystemInput.addEventListener("change", () => {
     const nextSystem = roughnessSystemInput.value;
     if (nextSystem !== previousRoughnessSystem) {
-      const parts = roughnessInput.value.trim().split(/[\s,;]+/).filter(part => part);
-      const values = parts.map(part => Number(part));
-      if (parts.length > 0 && values.every(value => Number.isFinite(value) && value > 0)) {
-        roughnessInput.value = values
-          .map(value => String(Number((1 / value).toFixed(12))))
-          .join("\n");
-      }
+      roughnessInput.value = convertCoefficientList(roughnessInput.value);
+      sectionsInput.value = convertSectionsText(sectionsInput.value);
     }
     previousRoughnessSystem = nextSystem;
     updateRoughnessLabel();
@@ -441,7 +499,13 @@
     calcolaProfilo();
   });
 
+  profileModeInput.addEventListener("change", () => {
+    updateProfileMode();
+    calcolaProfilo();
+  });
+
   updateRoughnessLabel();
+  updateProfileMode();
   form.addEventListener("submit", calcola);
   profileForm.addEventListener("submit", calcolaProfilo);
   calcola();

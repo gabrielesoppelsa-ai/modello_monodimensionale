@@ -11,7 +11,12 @@ from pathlib import Path
 from typing import Any, Dict, List, Tuple
 from urllib.parse import urlsplit
 
-from backwater import MAX_REACHES, compute_backwater, prismatic_sections
+from backwater import (
+    MAX_REACHES,
+    BackwaterSection,
+    compute_backwater,
+    prismatic_sections,
+)
 from geometry import CrossSection
 from roughness import Roughness
 
@@ -284,6 +289,7 @@ def calculate_profile(
         alpha=alpha,
     )
     return {
+        "profile_mode": "prismatic",
         "discharge": discharge,
         "downstream_level": downstream_level,
         "length": length,
@@ -293,6 +299,124 @@ def calculate_profile(
         "roughness_system": roughness_system,
         "roughness_values": roughness_values,
         "manning_values": manning_values,
+        "max_energy_residual": max(
+            abs(state.energy_residual) for state in states
+        ),
+        "profile": [asdict(state) for state in states],
+    }
+
+
+def parse_variable_sections(
+    text: str,
+    roughness_system: str,
+) -> Tuple[List[BackwaterSection], List[Dict[str, Any]]]:
+    """Legge sezioni con formato progressiva | punti | coefficienti."""
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("Inserisci almeno due sezioni variabili")
+    parsed_sections: List[Tuple[BackwaterSection, Dict[str, Any]]] = []
+    for line_number, raw_line in enumerate(text.splitlines(), start=1):
+        line = raw_line.strip()
+        if not line:
+            continue
+        parts = [part.strip() for part in line.split("|")]
+        if len(parts) != 3:
+            raise ValueError(
+                f"Riga {line_number}: usa progressiva | punti | coefficienti"
+            )
+        chainage = parse_finite_value(
+            parts[0],
+            f"La progressiva della riga {line_number}",
+        )
+        point_texts = [part.strip() for part in parts[1].split(";") if part.strip()]
+        if not 3 <= len(point_texts) <= CrossSection.MAX_POINTS:
+            raise ValueError(
+                f"Riga {line_number}: servono da {CrossSection.MIN_POINTS} "
+                f"a {CrossSection.MAX_POINTS} punti"
+            )
+        points: List[Point] = []
+        for point_text in point_texts:
+            try:
+                parsed_points = parse_points(point_text)
+            except ValueError as exc:
+                raise ValueError(f"Riga {line_number}: {exc}") from None
+            points.append(parsed_points[0])
+        try:
+            cross_section = CrossSection(points)
+        except ValueError as exc:
+            raise ValueError(f"Riga {line_number}: {exc}") from None
+        try:
+            roughness_values, manning_values = parse_roughness_values(
+                parts[2],
+                roughness_system,
+            )
+        except ValueError as exc:
+            raise ValueError(f"Riga {line_number}: {exc}") from None
+        if len(manning_values) != len(points) - 1:
+            raise ValueError(
+                f"Riga {line_number}: servono {len(points) - 1} coefficienti "
+                f"di scabrezza, ricevuti {len(manning_values)}"
+            )
+        section = BackwaterSection(
+            chainage,
+            cross_section,
+            tuple(manning_values),
+        )
+        metadata = {
+            "chainage": chainage,
+            "points": [list(point) for point in points],
+            "roughness_values": roughness_values,
+            "manning_values": manning_values,
+            "bed_level": cross_section.bed_level,
+            "top_level": cross_section.top_level,
+        }
+        parsed_sections.append((section, metadata))
+
+    if len(parsed_sections) < 2:
+        raise ValueError("Servono almeno due sezioni variabili")
+    if len(parsed_sections) > MAX_REACHES + 1:
+        raise ValueError(f"Servono al massimo {MAX_REACHES + 1} sezioni")
+    chainages = [section.chainage for section, _ in parsed_sections]
+    if len(set(chainages)) != len(chainages):
+        raise ValueError("Le progressive delle sezioni devono essere diverse")
+    parsed_sections.sort(key=lambda item: item[0].chainage)
+    return (
+        [section for section, _ in parsed_sections],
+        [metadata for _, metadata in parsed_sections],
+    )
+
+
+def calculate_variable_profile(
+    sections_text: str,
+    roughness_system: str,
+    discharge_value: Any,
+    downstream_level_value: Any,
+    alpha_value: Any,
+) -> Dict[str, Any]:
+    """Calcola il profilo Standard Step con sezioni variabili."""
+    sections, input_sections = parse_variable_sections(
+        sections_text,
+        roughness_system,
+    )
+    discharge = parse_positive_value(discharge_value, "La portata Q")
+    downstream_level = parse_level(downstream_level_value)
+    alpha = parse_positive_value(alpha_value, "Il coefficiente alpha")
+    states = compute_backwater(
+        sections,
+        discharge,
+        downstream_level,
+        alpha=alpha,
+    )
+    return {
+        "profile_mode": "variable",
+        "discharge": discharge,
+        "downstream_level": downstream_level,
+        "downstream_chainage": sections[0].chainage,
+        "upstream_chainage": sections[-1].chainage,
+        "length": sections[-1].chainage - sections[0].chainage,
+        "reach_count": len(sections) - 1,
+        "alpha": alpha,
+        "roughness_system": roughness_system,
+        "input_sections": input_sections,
         "max_energy_residual": max(
             abs(state.energy_residual) for state in states
         ),
@@ -385,21 +509,40 @@ class MascheraHandler(BaseHTTPRequestHandler):
         )
         roughness_system = payload.get(
             "roughness_system",
-            "strickler" if "roughness_text" in payload else "manning",
+            "strickler"
+            if "roughness_text" in payload or "sections_text" in payload
+            else "manning",
         )
         try:
             if path == "/api/profilo":
-                result = calculate_profile(
-                    payload.get("points_text", ""),
-                    roughness_text,
-                    payload.get("discharge", ""),
-                    payload.get("downstream_level", ""),
-                    payload.get("length", ""),
-                    payload.get("reach_count", ""),
-                    payload.get("bed_slope", ""),
-                    payload.get("alpha", ""),
-                    roughness_system,
+                profile_mode = payload.get(
+                    "profile_mode",
+                    "variable" if "sections_text" in payload else "prismatic",
                 )
+                if profile_mode == "variable":
+                    result = calculate_variable_profile(
+                        payload.get("sections_text", ""),
+                        roughness_system,
+                        payload.get("discharge", ""),
+                        payload.get("downstream_level", ""),
+                        payload.get("alpha", ""),
+                    )
+                elif profile_mode == "prismatic":
+                    result = calculate_profile(
+                        payload.get("points_text", ""),
+                        roughness_text,
+                        payload.get("discharge", ""),
+                        payload.get("downstream_level", ""),
+                        payload.get("length", ""),
+                        payload.get("reach_count", ""),
+                        payload.get("bed_slope", ""),
+                        payload.get("alpha", ""),
+                        roughness_system,
+                    )
+                else:
+                    raise ValueError(
+                        "La modalità del profilo deve essere 'prismatic' o 'variable'"
+                    )
             elif (
                 "roughness_text" in payload
                 or "roughness_system" in payload

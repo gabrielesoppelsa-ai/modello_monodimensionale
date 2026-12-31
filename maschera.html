@@ -57,8 +57,14 @@
     </section>
     <section class="pannello sezione-profilo" aria-labelledby="titolo-profilo">
       <h2 id="titolo-profilo">Profilo di rigurgito &mdash; Standard Step</h2>
-      <p class="aiuto">Questa prima versione usa la stessa sezione e gli stessi coefficienti di scabrezza selezionati sopra in tutto il canale. La sezione viene traslata verticalmente secondo la pendenza del fondo. Le progressive di calcolo crescono da valle verso monte. Nella rappresentazione, il moto va da monte (sinistra) a valle (destra), cioè da sinistra a destra, e la tabella segue lo stesso ordine. Sono considerate soltanto le perdite distribuite per attrito e il flusso deve restare subcritico. Tutti i valori iniziali sono didattici e modificabili.</p>
+      <p class="aiuto">Sono disponibili il canale prismatico e le sezioni variabili con geometrie e scabrezza proprie. Le progressive di calcolo crescono da valle verso monte. Nella rappresentazione, il moto va da monte (sinistra) a valle (destra), cioè da sinistra a destra, e la tabella segue lo stesso ordine. Sono considerate soltanto le perdite distribuite per attrito e il flusso deve restare subcritico. Tutti i valori iniziali sono didattici e modificabili.</p>
       <form id="form-profilo">
+        <label for="profile_mode">Modalità di calcolo</label>
+        <select id="profile_mode" name="profile_mode">
+          <option value="prismatic" selected>Canale prismatico</option>
+          <option value="variable">Sezioni variabili lungo il canale</option>
+        </select>
+        <p class="aiuto">Il sistema Gauckler–Strickler / Manning selezionato sopra vale per entrambe le modalità.</p>
         <div class="griglia-input-profilo">
           <div>
             <label for="profile_discharge">Portata Q (m³/s)</label>
@@ -68,15 +74,15 @@
             <label for="profile_downstream_level">Quota pelo libero a valle (m)</label>
             <input id="profile_downstream_level" name="profile_downstream_level" type="number" step="any" value="2.5" required>
           </div>
-          <div>
+          <div class="prismatic-field">
             <label for="profile_length">Lunghezza del canale (m)</label>
             <input id="profile_length" name="profile_length" type="number" step="any" min="0" value="1000" required>
           </div>
-          <div>
+          <div class="prismatic-field">
             <label for="profile_reaches">Numero di tratti (1&ndash;100)</label>
             <input id="profile_reaches" name="profile_reaches" type="number" step="1" min="1" max="100" value="20" required>
           </div>
-          <div>
+          <div class="prismatic-field">
             <label for="profile_bed_slope">Pendenza del fondo i₀ (m/m)</label>
             <input id="profile_bed_slope" name="profile_bed_slope" type="number" step="any" value="0.0005" required>
           </div>
@@ -85,7 +91,15 @@
             <input id="profile_alpha" name="profile_alpha" type="number" step="any" min="0" value="1.0" required>
           </div>
         </div>
-        <p class="aiuto">La sezione inserita sopra è quella a progressiva 0. A monte, tutte le sue quote vengono traslate di i₀ × progressiva. Il calcolo si interrompe se il profilo diventa critico, supercritico o supera la sommità della sezione.</p>
+        <div id="variable-sections" hidden>
+          <label for="sections_text">Sezioni variabili, preferibilmente da monte a valle</label>
+          <textarea id="sections_text" name="sections_text" rows="10" spellcheck="false" disabled>1000 | -5.0,3.5; 0.0,0.5; 5.0,0.5; 8.5,3.5 | 30,35,30
+500 | -5.5,3.25; 0.0,0.25; 5.5,0.25; 9.5,3.25 | 28.57142857142857,40,28.57142857142857
+0 | -5.5,3.0; 0.0,0.0; 5.5,0.0; 9.5,3.0 | 28.57142857142857,40,28.57142857142857</textarea>
+          <p class="aiuto">Una sezione per riga nel formato <strong>progressiva | x,z; x,z; … | coefficienti</strong>. Usa quote assolute, da 3 a 10 punti e un coefficiente per ogni segmento. Il livello assegnato a valle si applica alla progressiva minima. Le righe sono riordinate automaticamente per il calcolo.</p>
+        </div>
+        <p class="aiuto prismatic-field">Nel canale prismatico, la sezione inserita sopra è quella a progressiva 0. A monte, tutte le sue quote vengono traslate di i₀ × progressiva.</p>
+        <p class="aiuto">Il calcolo si interrompe se il profilo diventa critico, supercritico o supera la sommità di una sezione.</p>
         <button id="calcola-profilo" type="submit">Calcola profilo</button>
       </form>
       <p id="errore-profilo" class="errore" role="alert" hidden></p>
