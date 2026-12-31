@@ -246,7 +246,7 @@
   function renderProfile(data) {
     const inputName = data.roughness_system === "strickler" ? "Gauckler–Strickler K_s" : "Manning n";
     const lines = [
-      "Profilo in direzione del moto: da monte a valle (da destra a sinistra)",
+      "Profilo in direzione del moto: da monte a valle (da sinistra a destra)",
       `  Portata Q: ${formatNumber(data.discharge)} m³/s`,
       `  Pendenza del fondo i₀: ${formatCoefficient(data.bed_slope)} m/m`,
       `  Coefficiente di energia α: ${formatNumber(data.alpha)}`,
@@ -288,7 +288,7 @@
       maxZ += 0.5;
     }
     const margin = {left: 72, right: 26, top: 34, bottom: 58};
-    const xPixel = x => margin.left + (x - minX) * (width - margin.left - margin.right) / (maxX - minX);
+    const xPixel = x => margin.left + (maxX - x) * (width - margin.left - margin.right) / (maxX - minX);
     const yPixel = z => height - margin.bottom - (z - minZ) * (height - margin.top - margin.bottom) / (maxZ - minZ);
 
     context.clearRect(0, 0, width, height);
@@ -351,13 +351,13 @@
     context.fillStyle = "#526175";
     context.font = "12px Arial";
     context.textAlign = "center";
-    context.fillText("Progressiva x (m) — crescente da valle verso monte", width / 2, height - 8);
+    context.fillText("Progressiva x (m)", width / 2, height - 8);
     context.textAlign = "left";
     context.fillText("Quota z (m)", 8, 18);
     context.textAlign = "left";
-    context.fillText("VALLE", margin.left, 22);
+    context.fillText("MONTE", margin.left, 22);
     context.textAlign = "right";
-    context.fillText("MONTE", width - margin.right, 22);
+    context.fillText("VALLE", width - margin.right, 22);
 
     const arrowY = 24;
     const arrowLeft = width * 0.38;
@@ -365,13 +365,13 @@
     context.strokeStyle = "#526175";
     context.lineWidth = 1.5;
     context.beginPath();
-    context.moveTo(arrowRight, arrowY);
-    context.lineTo(arrowLeft, arrowY);
+    context.moveTo(arrowLeft, arrowY);
+    context.lineTo(arrowRight, arrowY);
     context.stroke();
     context.beginPath();
-    context.moveTo(arrowLeft, arrowY);
-    context.lineTo(arrowLeft + 10, arrowY - 5);
-    context.lineTo(arrowLeft + 10, arrowY + 5);
+    context.moveTo(arrowRight, arrowY);
+    context.lineTo(arrowRight - 10, arrowY - 5);
+    context.lineTo(arrowRight - 10, arrowY + 5);
     context.closePath();
     context.fillStyle = "#526175";
     context.fill();

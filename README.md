@@ -83,7 +83,7 @@ Le porzioni asciutte hanno perimetro bagnato nullo e non contribuiscono a `n_eq`
 
 La prima versione del profilo descrive un **canale prismatico**: la sezione e i coefficienti di scabrezza selezionati sopra restano gli stessi in tutto il canale e vengono traslati verticalmente secondo la pendenza del fondo. Le progressive di calcolo crescono **da valle verso monte** e il livello assegnato a valle è la condizione al contorno.
 
-La rappresentazione segue la convenzione richiesta: **da monte a valle, da destra a sinistra**. La tabella parte dalla sezione di monte e termina a valle; nel disegno monte è a destra, valle a sinistra e una freccia indica il senso del moto da destra a sinistra. Questa convenzione grafica non modifica l'ordine di calcolo Standard Step né i risultati.
+La rappresentazione segue la convenzione richiesta: **da monte a valle, da sinistra a destra**. La tabella parte dalla sezione di monte e termina a valle; nel disegno monte è a sinistra, valle a destra e una freccia indica il senso del moto da sinistra a destra. Questa convenzione grafica non modifica l'ordine di calcolo Standard Step né i risultati.
 
 Valori iniziali modificabili:
 
