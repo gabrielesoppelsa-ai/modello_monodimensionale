@@ -81,7 +81,9 @@ Le porzioni asciutte hanno perimetro bagnato nullo e non contribuiscono a `n_eq`
 
 ## Profilo di rigurgito
 
-La prima versione del profilo descrive un **canale prismatico**: la sezione e i coefficienti di scabrezza selezionati sopra restano gli stessi in tutto il canale e vengono traslati verticalmente secondo la pendenza del fondo. Le progressive crescono **da valle verso monte** e il livello assegnato a valle è la condizione al contorno.
+La prima versione del profilo descrive un **canale prismatico**: la sezione e i coefficienti di scabrezza selezionati sopra restano gli stessi in tutto il canale e vengono traslati verticalmente secondo la pendenza del fondo. Le progressive di calcolo crescono **da valle verso monte** e il livello assegnato a valle è la condizione al contorno.
+
+La rappresentazione segue la convenzione richiesta: **da monte a valle, da destra a sinistra**. La tabella parte dalla sezione di monte e termina a valle; nel disegno monte è a destra, valle a sinistra e una freccia indica il senso del moto da destra a sinistra. Questa convenzione grafica non modifica l'ordine di calcolo Standard Step né i risultati.
 
 Valori iniziali modificabili:
 
@@ -105,13 +107,13 @@ S_f = (Q / K)²
 La scabrezza equivalente e la cadente di attrito sono ricalcolate a ogni livello. Con i valori iniziali, i risultati agli estremi devono essere:
 
 ```text
-Progressiva     0 m       1000 m
-Fondo           0.000000  0.500000 m
-Pelo libero     2.500000  2.627761 m
-Profondità      2.500000  2.127761 m
-Froude          0.101708  0.136247
-S_f             0.000096833  0.000175958
-K_s_eq          31.570140828  31.937809092 m^(1/3)/s
+Progressiva     1000 m    0 m
+Fondo           0.500000  0.000000 m
+Pelo libero     2.627761  2.500000 m
+Profondità      2.127761  2.500000 m
+Froude          0.136247  0.101708
+S_f             0.000175958  0.000096833
+K_s_eq          31.937809092  31.570140828 m^(1/3)/s
 ```
 
 Il disegno longitudinale usa **scale orizzontale e verticale diverse**. La tabella e il disegno si aggiornano con **Calcola profilo**.

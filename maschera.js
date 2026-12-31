@@ -246,7 +246,7 @@
   function renderProfile(data) {
     const inputName = data.roughness_system === "strickler" ? "Gauckler–Strickler K_s" : "Manning n";
     const lines = [
-      "Profilo Standard Step da valle verso monte:",
+      "Profilo in direzione del moto: da monte a valle (da destra a sinistra)",
       `  Portata Q: ${formatNumber(data.discharge)} m³/s`,
       `  Pendenza del fondo i₀: ${formatCoefficient(data.bed_slope)} m/m`,
       `  Coefficiente di energia α: ${formatNumber(data.alpha)}`,
@@ -255,7 +255,7 @@
       "",
       "Progressiva  Fondo  Pelo libero  Profondità  Velocità  Froude  S_f  K_s_eq"
     ];
-    data.profile.forEach(state => {
+    data.profile.slice().reverse().forEach(state => {
       lines.push(
         `${formatNumber(state.chainage).padStart(10)}  ` +
         `${formatNumber(state.bed_level).padStart(8)}  ` +
@@ -351,13 +351,32 @@
     context.fillStyle = "#526175";
     context.font = "12px Arial";
     context.textAlign = "center";
-    context.fillText("Progressiva da valle verso monte x (m)", width / 2, height - 8);
+    context.fillText("Progressiva x (m) — crescente da valle verso monte", width / 2, height - 8);
     context.textAlign = "left";
     context.fillText("Quota z (m)", 8, 18);
     context.textAlign = "left";
     context.fillText("VALLE", margin.left, 22);
     context.textAlign = "right";
     context.fillText("MONTE", width - margin.right, 22);
+
+    const arrowY = 24;
+    const arrowLeft = width * 0.38;
+    const arrowRight = width * 0.62;
+    context.strokeStyle = "#526175";
+    context.lineWidth = 1.5;
+    context.beginPath();
+    context.moveTo(arrowRight, arrowY);
+    context.lineTo(arrowLeft, arrowY);
+    context.stroke();
+    context.beginPath();
+    context.moveTo(arrowLeft, arrowY);
+    context.lineTo(arrowLeft + 10, arrowY - 5);
+    context.lineTo(arrowLeft + 10, arrowY + 5);
+    context.closePath();
+    context.fillStyle = "#526175";
+    context.fill();
+    context.textAlign = "center";
+    context.fillText("senso del moto: da monte a valle", width / 2, 12);
   }
 
   async function calcolaProfilo(event) {

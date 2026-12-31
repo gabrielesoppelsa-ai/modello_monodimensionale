@@ -239,6 +239,8 @@ class TestServerMaschera(unittest.TestCase):
             ("/maschera.js", b"drawSection"),
             ("/maschera.js", b"drawProfile"),
             ("/maschera.js", b"updateRoughnessLabel"),
+            ("/maschera.js", b"Profilo in direzione del moto"),
+            ("/maschera.js", b"senso del moto: da monte a valle"),
         ):
             with self.subTest(path=path):
                 status, headers, body = self.request("GET", path)
