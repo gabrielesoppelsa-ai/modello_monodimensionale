@@ -16,6 +16,8 @@
   const canvas = document.getElementById("sezione");
   const profileForm = document.getElementById("form-profilo");
   const profileButton = document.getElementById("calcola-profilo");
+  const docxButton = document.getElementById("scarica-docx");
+  const docxStatus = document.getElementById("stato-docx");
   const profileErrorBox = document.getElementById("errore-profilo");
   const profileResults = document.getElementById("risultati-profilo");
   const profileCanvas = document.getElementById("canvas-profilo");
@@ -23,6 +25,7 @@
   const variableSections = document.getElementById("variable-sections");
   const sectionsInput = document.getElementById("sections_text");
   const prismaticFields = document.querySelectorAll(".prismatic-field");
+  let lastProfilePayload = null;
   const profileFields = {
     discharge: document.getElementById("profile_discharge"),
     downstreamLevel: document.getElementById("profile_downstream_level"),
@@ -440,10 +443,31 @@
     context.fillText("senso del moto: da monte a valle", width / 2, 12);
   }
 
+  function profilePayload() {
+    return {
+      points_text: pointsInput.value,
+      roughness_text: roughnessInput.value,
+      roughness_system: roughnessSystemInput.value,
+      profile_mode: profileModeInput.value,
+      sections_text: sectionsInput.value,
+      discharge: profileFields.discharge.value,
+      downstream_level: profileFields.downstreamLevel.value,
+      length: profileFields.length.value,
+      reach_count: profileFields.reaches.value,
+      bed_slope: profileFields.bedSlope.value,
+      alpha: profileFields.alpha.value
+    };
+  }
+
   async function calcolaProfilo(event) {
     if (event) {
       event.preventDefault();
     }
+    const payload = profilePayload();
+    lastProfilePayload = null;
+    docxButton.disabled = true;
+    docxStatus.className = "nota";
+    docxStatus.textContent = "Calcolo del profilo in corso.";
     profileErrorBox.hidden = true;
     profileErrorBox.textContent = "";
     profileButton.disabled = true;
@@ -451,19 +475,7 @@
       const response = await fetch("/api/profilo", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({
-          points_text: pointsInput.value,
-          roughness_text: roughnessInput.value,
-          roughness_system: roughnessSystemInput.value,
-          profile_mode: profileModeInput.value,
-          sections_text: sectionsInput.value,
-          discharge: profileFields.discharge.value,
-          downstream_level: profileFields.downstreamLevel.value,
-          length: profileFields.length.value,
-          reach_count: profileFields.reaches.value,
-          bed_slope: profileFields.bedSlope.value,
-          alpha: profileFields.alpha.value
-        })
+        body: JSON.stringify(payload)
       });
       let data;
       try {
@@ -476,7 +488,11 @@
       }
       renderProfile(data);
       drawProfile(data);
+      lastProfilePayload = payload;
+      docxButton.disabled = false;
+      docxStatus.textContent = "DOCX pronto per il profilo appena calcolato.";
     } catch (error) {
+      docxStatus.textContent = "Nessun DOCX disponibile: ricalcola il profilo.";
       profileResults.textContent = "";
       const context = profileCanvas.getContext("2d");
       context.clearRect(0, 0, profileCanvas.width, profileCanvas.height);
@@ -484,6 +500,47 @@
       profileErrorBox.hidden = false;
     } finally {
       profileButton.disabled = false;
+    }
+  }
+
+  async function scaricaDocx() {
+    if (!lastProfilePayload) {
+      return;
+    }
+    const payload = lastProfilePayload;
+    docxButton.disabled = true;
+    docxStatus.className = "nota";
+    docxStatus.textContent = "Generazione del DOCX in corso.";
+    try {
+      const response = await fetch("/api/relazione-docx", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify(payload)
+      });
+      if (!response.ok) {
+        let data = null;
+        try {
+          data = await response.json();
+        } catch (error) {
+          data = null;
+        }
+        throw new Error(data && data.errore ? data.errore : "Errore durante la generazione del DOCX.");
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "relazione-profilo.docx";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 0);
+      docxStatus.textContent = "DOCX generato: controlla la cartella Download del browser.";
+    } catch (error) {
+      docxStatus.className = "errore";
+      docxStatus.textContent = error instanceof Error ? error.message : String(error);
+    } finally {
+      docxButton.disabled = lastProfilePayload === null;
     }
   }
 
@@ -508,6 +565,7 @@
   updateProfileMode();
   form.addEventListener("submit", calcola);
   profileForm.addEventListener("submit", calcolaProfilo);
+  docxButton.addEventListener("click", scaricaDocx);
   calcola();
   calcolaProfilo();
 })();

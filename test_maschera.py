@@ -3,6 +3,9 @@ import json
 import math
 import threading
 import unittest
+from io import BytesIO
+from xml.etree import ElementTree
+from zipfile import ZipFile
 
 from maschera import (
     calculate,
@@ -309,6 +312,9 @@ class TestServerMaschera(unittest.TestCase):
             ("/maschera.js", b"drawProfile"),
             ("/maschera.js", b"updateRoughnessLabel"),
             ("/maschera.js", b"updateProfileMode"),
+            ("/maschera.js", b"scaricaDocx"),
+            ("/maschera.js", b"/api/relazione-docx"),
+            ("/", b"scarica-docx"),
             ("/maschera.js", b"Profilo in direzione del moto"),
             ("/maschera.js", b"senso del moto: da monte a valle"),
             ("/maschera.js", b"da sinistra a destra"),
@@ -430,6 +436,66 @@ class TestServerMaschera(unittest.TestCase):
         self.assertEqual(result["profile_mode"], "variable")
         self.assertEqual(result["roughness_system"], "strickler")
         self.assertAlmostEqual(result["profile"][-1]["water_level"], 2.6365245537002817)
+
+    def test_api_relazione_docx(self):
+        status, headers, body = self.request(
+            "POST",
+            "/api/relazione-docx",
+            VARIABLE_PAYLOAD,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            headers["Content-Type"],
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        )
+        self.assertIn("attachment", headers["Content-Disposition"])
+        self.assertIn("relazione-profilo.docx", headers["Content-Disposition"])
+        with ZipFile(BytesIO(body)) as archive:
+            self.assertIsNone(archive.testzip())
+            root = ElementTree.fromstring(archive.read("word/document.xml"))
+        namespace = {
+            "w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+        }
+        tables = root.findall(".//w:tbl", namespace)
+        rows = tables[-1].findall("w:tr", namespace)
+        chainages = [
+            "".join(row.findall("w:tc", namespace)[0].itertext())
+            for row in rows[1:]
+        ]
+        self.assertEqual(chainages, ["1000.000000", "500.000000", "0.000000"])
+        document = ElementTree.tostring(root, encoding="unicode")
+        self.assertIn("2.636525", document)
+        self.assertIn("31.740644652", document)
+
+    def test_api_relazione_docx_prismatico(self):
+        status, headers, body = self.request(
+            "POST",
+            "/api/relazione-docx",
+            PROFILE_PAYLOAD,
+        )
+        self.assertEqual(status, 200)
+        self.assertIn(
+            "wordprocessingml.document",
+            headers["Content-Type"],
+        )
+        with ZipFile(BytesIO(body)) as archive:
+            self.assertIsNone(archive.testzip())
+            document = archive.read("word/document.xml").decode("utf-8")
+        self.assertIn("Canale prismatico", document)
+        self.assertIn("Manning n", document)
+        self.assertIn("-5.500000", document)
+        self.assertIn("2.627761", document)
+
+    def test_api_relazione_docx_rifiuta_input_non_valido(self):
+        payload = dict(VARIABLE_PAYLOAD, discharge="0")
+        status, headers, body = self.request(
+            "POST",
+            "/api/relazione-docx",
+            payload,
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("application/json", headers["Content-Type"])
+        self.assertIn("maggiore di zero", json.loads(body)["errore"])
 
     def test_api_profilo_restituisce_errori_leggibili(self):
         payload = dict(PROFILE_PAYLOAD, reach_count="2.5")

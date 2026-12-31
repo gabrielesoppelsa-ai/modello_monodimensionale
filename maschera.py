@@ -8,7 +8,7 @@ import webbrowser
 from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlsplit
 
 from backwater import (
@@ -19,6 +19,7 @@ from backwater import (
 )
 from geometry import CrossSection
 from roughness import Roughness
+from report import DOCX_CONTENT_TYPE, create_profile_docx
 
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
@@ -435,7 +436,13 @@ class MascheraHandler(BaseHTTPRequestHandler):
         allowed = {f"{HOST}:{port}", f"localhost:{port}"}
         return self.headers.get("Host", "") in allowed
 
-    def _send_bytes(self, status: int, body: bytes, content_type: str) -> None:
+    def _send_bytes(
+        self,
+        status: int,
+        body: bytes,
+        content_type: str,
+        extra_headers: Optional[Dict[str, str]] = None,
+    ) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
@@ -443,6 +450,8 @@ class MascheraHandler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Security-Policy", CSP)
+        for name, value in (extra_headers or {}).items():
+            self.send_header(name, value)
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
@@ -477,7 +486,7 @@ class MascheraHandler(BaseHTTPRequestHandler):
         if not self._check_host():
             return
         path = urlsplit(self.path).path
-        if path not in ("/api/calcola", "/api/profilo"):
+        if path not in ("/api/calcola", "/api/profilo", "/api/relazione-docx"):
             self._send_json(404, {"errore": "Risorsa non trovata"})
             return
         content_type = self.headers.get("Content-Type", "").split(";", 1)[0]
@@ -513,8 +522,9 @@ class MascheraHandler(BaseHTTPRequestHandler):
             if "roughness_text" in payload or "sections_text" in payload
             else "manning",
         )
+        docx_body = None
         try:
-            if path == "/api/profilo":
+            if path in ("/api/profilo", "/api/relazione-docx"):
                 profile_mode = payload.get(
                     "profile_mode",
                     "variable" if "sections_text" in payload else "prismatic",
@@ -561,11 +571,30 @@ class MascheraHandler(BaseHTTPRequestHandler):
                     payload.get("points_text", ""),
                     payload.get("level", ""),
                 )
+            if path == "/api/relazione-docx":
+                points = (
+                    parse_points(payload.get("points_text", ""))
+                    if result["profile_mode"] == "prismatic"
+                    else None
+                )
+                docx_body = create_profile_docx(result, points)
         except (ValueError, RuntimeError) as exc:
             self._send_json(400, {"errore": str(exc)})
             return
         except Exception:
             self._send_json(500, {"errore": "Errore interno del calcolo"})
+            return
+        if docx_body is not None:
+            self._send_bytes(
+                200,
+                docx_body,
+                DOCX_CONTENT_TYPE,
+                {
+                    "Content-Disposition": (
+                        'attachment; filename="relazione-profilo.docx"'
+                    )
+                },
+            )
             return
         self._send_json(200, result)
 

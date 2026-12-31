@@ -168,10 +168,16 @@ python3 maschera.py --port 8766 --no-browser
 
 Premi **Ctrl+C** nel terminale per chiudere l'applicazione.
 
+## Relazione DOCX
+
+Dopo un calcolo del profilo riuscito, premi **Scarica relazione DOCX**. Il browser scarica `relazione-profilo.docx` nella cartella Download; il documento si riferisce all'ultimo profilo calcolato correttamente, anche se nel frattempo sono stati modificati i campi senza ricalcolare.
+
+La relazione contiene i dati generali, le geometrie e i coefficienti inseriti, la tabella dei risultati ordinata da monte a valle, il metodo Standard Step e i limiti del modello. Il file viene generato localmente, senza servizi remoti e senza pacchetti esterni.
+
 ## Test
 
 ```bash
 python3 -m unittest discover -v
 ```
 
-La maschera usa `geometry.py` per la geometria, `roughness.py` per scabrezza e portata e `backwater.py` per i profili Standard Step. I test comprendono moto uniforme, profili M1 e M2, sezioni prismatiche e variabili, conversione Manning/Strickler, bilancio dell'energia, input non validi, flusso supercritico ed esondazione.
+La maschera usa `geometry.py` per la geometria, `roughness.py` per scabrezza e portata, `backwater.py` per i profili Standard Step e `report.py` per le relazioni DOCX. I test comprendono moto uniforme, profili M1 e M2, sezioni prismatiche e variabili, conversione Manning/Strickler, bilancio dell'energia, input non validi, flusso supercritico, esondazione e generazione dei DOCX.
