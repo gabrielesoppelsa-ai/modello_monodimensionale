@@ -3,7 +3,7 @@ from io import BytesIO
 from xml.etree import ElementTree
 from zipfile import ZipFile
 
-from maschera import calculate_profile, calculate_variable_profile, parse_points
+from maschera import calculate_profile, calculate_variable_profile
 from report import create_profile_docx
 
 
@@ -70,16 +70,24 @@ def result_rows(root):
 class TestReportDocx(unittest.TestCase):
     def test_docx_variabile_valido_e_ordinato_da_monte_a_valle(self):
         archive, root = read_document(create_profile_docx(variable_result()))
-        self.assertEqual(
-            set(archive.namelist()),
+        names = set(archive.namelist())
+        self.assertTrue(
             {
                 "[Content_Types].xml",
                 "_rels/.rels",
                 "word/document.xml",
                 "word/_rels/document.xml.rels",
                 "word/styles.xml",
-            },
+            }.issubset(names)
         )
+        media = sorted(name for name in names if name.startswith("word/media/"))
+        self.assertEqual(len(media), 5)
+        for name in media:
+            self.assertTrue(archive.read(name).startswith(b"\x89PNG\r\n\x1a\n"))
+        document = archive.read("word/document.xml")
+        self.assertEqual(document.count(b"<w:drawing>"), 5)
+        relationships = archive.read("word/_rels/document.xml.rels")
+        self.assertEqual(relationships.count(b"/image"), 5)
         rows = result_rows(root)
         self.assertEqual(
             [row[0] for row in rows[1:]],
@@ -105,7 +113,7 @@ class TestReportDocx(unittest.TestCase):
 
     def test_docx_prismatico_contiene_geometria_e_pendenza(self):
         result = prismatic_result()
-        data = create_profile_docx(result, parse_points(POINTS_TEXT))
+        data = create_profile_docx(result)
         archive, root = read_document(data)
         text = "".join(root.itertext())
         self.assertIn("Canale prismatico", text)

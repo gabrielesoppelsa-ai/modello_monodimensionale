@@ -4,6 +4,7 @@ from io import BytesIO
 import textwrap
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from drawings import color_rgb
 from report import Point, build_report_blocks
 
 PDF_CONTENT_TYPE = "application/pdf"
@@ -243,6 +244,43 @@ class _PDFBuilder:
             self._draw_row(layout, widths, size, False)
         self.y -= 8.0
 
+    def add_drawing(self, figure: Dict[str, Any]) -> None:
+        scale = BODY_WIDTH / float(figure["width"])
+        height = float(figure["height"]) * scale
+        self._ensure_space(height + 8.0)
+        top = self.y
+        for primitive in figure["primitives"]:
+            red, green, blue = color_rgb(primitive["color"])
+            if primitive["kind"] == "line":
+                self.commands.append(
+                    (
+                        f"q {red:.4f} {green:.4f} {blue:.4f} RG "
+                        f"{primitive['width'] * scale:.2f} w"
+                    ).encode("ascii")
+                )
+                for index, point in enumerate(primitive["points"]):
+                    x = MARGIN + float(point[0]) * scale
+                    y = top - float(point[1]) * scale
+                    operator = "m" if index == 0 else "l"
+                    self.commands.append(f"{x:.2f} {y:.2f} {operator}".encode("ascii"))
+                self.commands.append(b"S Q")
+                continue
+            text = str(primitive["text"])
+            size = float(primitive["size"]) * scale
+            text_width = len(_normalize(text)) * size * 0.6
+            x = MARGIN + float(primitive["x"]) * scale
+            if primitive["align"] == "center":
+                x -= text_width / 2.0
+            elif primitive["align"] == "right":
+                x -= text_width
+            y = top - float(primitive["y"]) * scale
+            self.commands.append(
+                f"q {red:.4f} {green:.4f} {blue:.4f} rg".encode("ascii")
+            )
+            self._add_text(text, x, y, size, bool(primitive["bold"]))
+            self.commands.append(b"Q")
+        self.y = top - height - 8.0
+
     def render(self) -> bytes:
         self._new_page()
         total = len(self.pages)
@@ -264,6 +302,8 @@ def create_profile_pdf(
     for block in build_report_blocks(result, prismatic_points):
         if block["kind"] == "table":
             builder.add_table(block["rows"], block["widths"])
+        elif block["kind"] == "drawing":
+            builder.add_drawing(block["figure"])
         else:
             builder.add_paragraph(block["text"], block["style"])
     return builder.render()

@@ -5,6 +5,8 @@ from typing import Any, Dict, List, Optional, Sequence
 from xml.sax.saxutils import escape
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from drawings import build_hydraulic_drawings, render_png
+
 DOCX_CONTENT_TYPE = (
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 )
@@ -241,6 +243,8 @@ def build_report_blocks(
     """Prepara lo stesso contenuto formattato per DOCX e PDF."""
     if not result.get("profile"):
         raise ValueError("Calcola il profilo prima di generare la relazione")
+    if prismatic_points is None and result["profile_mode"] == "prismatic":
+        prismatic_points = result.get("points")
     mode = (
         "Sezioni variabili lungo il canale"
         if result["profile_mode"] == "variable"
@@ -314,10 +318,54 @@ def build_report_blocks(
             ),
         ]
     )
+    blocks.extend(
+        [
+            _paragraph_block("5. Disegni idraulici", "heading"),
+            _paragraph_block(
+                "Sezioni, profilo longitudinale e tracce sono ordinati da monte "
+                "a valle, da sinistra a destra. Nei disegni delle sezioni, "
+                "H-z_fondo è la profondità dal punto più basso del fondo, in metri.",
+                "note",
+            ),
+        ]
+    )
+    for figure in build_hydraulic_drawings(result, prismatic_points):
+        blocks.append({"kind": "drawing", "figure": figure})
     return blocks
 
 
-def _document_xml(blocks: Sequence[Dict[str, Any]]) -> bytes:
+DOCX_IMAGE_WIDTH = 8890000
+
+
+def _drawing_xml(relationship_id: str, figure: Dict[str, Any], document_id: int) -> str:
+    width = DOCX_IMAGE_WIDTH
+    height = round(width * int(figure["height"]) / int(figure["width"]))
+    title = escape(figure["title"], {'"': "&quot;"})
+    return (
+        '<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="120"/></w:pPr>'
+        '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">'
+        f'<wp:extent cx="{width}" cy="{height}"/>'
+        '<wp:effectExtent l="0" t="0" r="0" b="0"/>'
+        f'<wp:docPr id="{document_id}" name="{title}"/>'
+        '<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/>'
+        '</wp:cNvGraphicFramePr>'
+        '<a:graphic><a:graphicData '
+        'uri="http://schemas.openxmlformats.org/drawingml/2006/picture">'
+        '<pic:pic><pic:nvPicPr>'
+        f'<pic:cNvPr id="{document_id}" name="{title}"/><pic:cNvPicPr/>'
+        '</pic:nvPicPr><pic:blipFill>'
+        f'<a:blip r:embed="{relationship_id}"/><a:stretch><a:fillRect/></a:stretch>'
+        '</pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/>'
+        f'<a:ext cx="{width}" cy="{height}"/></a:xfrm>'
+        '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>'
+        '</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>'
+    )
+
+
+def _document_xml(
+    blocks: Sequence[Dict[str, Any]],
+    relationship_by_index: Dict[int, str],
+) -> bytes:
     styles = {
         "organization": {"bold": True, "size": 24, "alignment": "center"},
         "title": {"bold": True, "size": 32, "alignment": "center"},
@@ -328,9 +376,17 @@ def _document_xml(blocks: Sequence[Dict[str, Any]]) -> bytes:
         "note": {"size": 18},
     }
     body: List[str] = []
-    for block in blocks:
+    for index, block in enumerate(blocks):
         if block["kind"] == "table":
             body.append(_table(block["rows"], block["widths"]))
+        elif block["kind"] == "drawing":
+            body.append(
+                _drawing_xml(
+                    relationship_by_index[index],
+                    block["figure"],
+                    index + 1,
+                )
+            )
         else:
             body.append(_paragraph(block["text"], **styles[block["style"]]))
     body.extend(
@@ -343,7 +399,12 @@ def _document_xml(blocks: Sequence[Dict[str, Any]]) -> bytes:
     xml = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<w:document xmlns:w="http://schemas.openxmlformats.org/'
-        'wordprocessingml/2006/main"><w:body>'
+        'wordprocessingml/2006/main" '
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
+        'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" '
+        'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+        'xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">'
+        '<w:body>'
         + "".join(body)
         + "</w:body></w:document>"
     )
@@ -356,10 +417,25 @@ def create_profile_docx(
 ) -> bytes:
     """Crea un DOCX del profilo verificato, ordinato da monte a valle."""
     blocks = build_report_blocks(result, prismatic_points)
+    images: List[Dict[str, Any]] = []
+    relationship_by_index: Dict[int, str] = {}
+    for index, block in enumerate(blocks):
+        if block["kind"] != "drawing":
+            continue
+        relationship_id = f"rId{len(images) + 2}"
+        relationship_by_index[index] = relationship_id
+        images.append(
+            {
+                "relationship_id": relationship_id,
+                "filename": f"figure-{len(images) + 1}.png",
+                "data": render_png(block["figure"]),
+            }
+        )
     content_types = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
 <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
 <Default Extension="xml" ContentType="application/xml"/>
+<Default Extension="png" ContentType="image/png"/>
 <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
 <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
 </Types>"""
@@ -367,10 +443,22 @@ def create_profile_docx(
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
 <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
 </Relationships>"""
-    document_relationships = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
-</Relationships>"""
+    image_relationships = "".join(
+        f'<Relationship Id="{image["relationship_id"]}" '
+        'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" '
+        f'Target="media/{image["filename"]}"/>'
+        for image in images
+    )
+    document_relationships = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships '
+        'xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" '
+        'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" '
+        'Target="styles.xml"/>'
+        + image_relationships
+        + '</Relationships>'
+    )
     styles = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
 <w:docDefaults><w:rPrDefault><w:rPr>
@@ -382,7 +470,12 @@ def create_profile_docx(
     with ZipFile(output, "w", ZIP_DEFLATED) as archive:
         archive.writestr("[Content_Types].xml", content_types)
         archive.writestr("_rels/.rels", root_relationships)
-        archive.writestr("word/document.xml", _document_xml(blocks))
+        archive.writestr(
+            "word/document.xml",
+            _document_xml(blocks, relationship_by_index),
+        )
         archive.writestr("word/_rels/document.xml.rels", document_relationships)
         archive.writestr("word/styles.xml", styles)
+        for image in images:
+            archive.writestr(f'word/media/{image["filename"]}', image["data"])
     return output.getvalue()

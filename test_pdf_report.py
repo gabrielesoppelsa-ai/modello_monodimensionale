@@ -103,6 +103,22 @@ class TestReportPdf(unittest.TestCase):
         self.assertEqual(result_table["rows"][1][0], "1000.000")
         self.assertEqual(result_table["rows"][-1][0], "0.000")
 
+    def test_pdf_contiene_disegni_idraulici(self):
+        data = create_profile_pdf(variable_result())
+        streams, page_count = validate_pdf(data)
+        text = "\n".join(stream_text(stream) for stream in streams)
+        self.assertGreaterEqual(page_count, 6)
+        self.assertIn("SEZIONE - PROGRESSIVA 1000.000 M", text)
+        self.assertIn("SEZIONE - PROGRESSIVA 500.000 M", text)
+        self.assertIn("SEZIONE - PROGRESSIVA 0.000 M", text)
+        self.assertIn("PELO LIBERO H = 2.637 M S.L.M.", text)
+        self.assertIn("H-Z_FONDO = 2.137 M", text)
+        self.assertIn("PROFILO LONGITUDINALE - DA MONTE A VALLE", text)
+        self.assertIn("TRACCIATO E PROGRESSIVE", text)
+        self.assertIn("PROG. 1000.000 M", text)
+        self.assertIn("PROG. 500.000 M", text)
+        self.assertIn("PROG. 0.000 M", text)
+
     def test_pdf_rifiuta_un_profilo_non_calcolato(self):
         with self.assertRaises(ValueError):
             create_profile_pdf({})

@@ -240,6 +240,14 @@ Dopo un calcolo del profilo riuscito, premi **Scarica relazione DOCX** oppure **
 
 Le relazioni contengono i dati generali, il regime e la direzione di calcolo, le geometrie e i coefficienti inseriti, la tabella dei risultati ordinata da monte a valle, il metodo Standard Step e i limiti del modello. Il PDF è impaginato in formato A4 orizzontale su più pagine, con intestazioni ripetute e numerazione delle pagine.
 
+La sezione **5. Disegni idraulici** contiene:
+
+- un disegno per ogni sezione calcolata, ordinato da monte a valle, con contorno, pelo libero `H` e freccia della profondità **`H-z_fondo`** in metri;
+- il profilo longitudinale di fondo e pelo libero, con tracce verticali delle sezioni, **monte a sinistra**, **valle a destra** e freccia del moto da sinistra a destra;
+- schemi delle tracce con la progressiva di ogni sezione, ripartiti in gruppi di massimo 8 per mantenere leggibili le etichette.
+
+Nel DOCX le figure sono PNG generati localmente e incorporati nel file; nel PDF sono disegnate in forma vettoriale. Le quote nei disegni usano tre cifre decimali.
+
 Nelle stampe DOCX e PDF la portata, le coordinate, le distanze, le progressive, le quote e le velocità sono riportate con **tre cifre decimali**. Le tabelle indicano l'unità di misura di ogni grandezza; per le grandezze adimensionali, come Froude, pendenze, coefficiente di energia e numero di tratti, è indicata la scritta **adim.**. I coefficienti di scabrezza conservano le cifre decimali necessarie per non perdere precisione.
 
 I file vengono generati localmente, senza servizi remoti e senza pacchetti esterni.
@@ -250,4 +258,4 @@ I file vengono generati localmente, senza servizi remoti e senza pacchetti ester
 python3 -m unittest discover -v
 ```
 
-La maschera usa `geometry.py` per la geometria, `roughness.py` per scabrezza e portata, `backwater.py` per i profili Standard Step, `report.py` per il contenuto condiviso e le relazioni DOCX e `pdf_report.py` per le relazioni PDF. I test comprendono moto uniforme, profili M1 e M2, sezioni prismatiche e variabili, conversione Manning/Strickler, bilancio dell'energia, input non validi, flusso supercritico, esondazione e generazione e verifica strutturale di DOCX e PDF.
+La maschera usa `geometry.py` per la geometria, `roughness.py` per scabrezza e portata, `backwater.py` per i profili Standard Step, `drawings.py` per le figure condivise, `report.py` per il contenuto e le relazioni DOCX e `pdf_report.py` per le relazioni PDF. I test comprendono moto uniforme, profili M1 e M2, sezioni prismatiche e variabili, conversione Manning/Strickler, bilancio dell'energia, input non validi, flusso supercritico, esondazione, orientamento e quote dei disegni, PNG e verifica strutturale di DOCX e PDF.

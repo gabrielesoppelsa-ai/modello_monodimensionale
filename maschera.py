@@ -345,6 +345,7 @@ def calculate_profile(
     return {
         "profile_mode": "prismatic",
         "flow_regime": flow_regime,
+        "points": [list(point) for point in points],
         "discharge": discharge,
         **boundary,
         "length": length,
