@@ -124,6 +124,35 @@ K_s_eq          31.937809092  31.570140828 m^(1/3)/s
 
 Nella modalità **Sezioni variabili** il campo **Numero di sezioni** genera una scheda per ogni sezione. Ogni scheda contiene la progressiva, le righe dei punti `x,z` e i coefficienti di scabrezza; si possono aggiungere o eliminare punti con i pulsanti della scheda. Servono da 2 a 101 sezioni, da 3 a 10 punti per sezione e un coefficiente per ogni segmento. Le ascisse `x` sono in metri e le quote `z` sono **assolute in m s.l.m.**; il livello assegnato a valle si applica alla progressiva minima. Le schede possono essere compilate in qualsiasi ordine e vengono riordinate automaticamente per il calcolo. Il selettore Gauckler–Strickler / Manning e la conversione automatica valgono anche per queste schede.
 
+Ogni scheda include un’**anteprima geometrica** della sezione, con assi, punti e quote, aggiornata mentre si modificano progressive e coordinate. Se i dati sono incompleti o non validi, l’avviso compare nella sola scheda interessata. Le anteprime in input mostrano soltanto la geometria inserita, non il pelo libero calcolato.
+
+### Importazione da file TXT o CSV
+
+Con **Importa sezioni da file TXT o CSV** si possono caricare tutte le sezioni in una sola operazione. Il file, di dimensione massima **1 MiB**, viene letto localmente dal browser e non viene inviato a servizi remoti. L’importazione è **tutte o niente**: se il file non è valido, le schede precedenti restano invariate e viene mostrato l’errore. Dopo un import riuscito bisogna controllare le schede e premere **Calcola profilo**.
+
+Il file **TXT** usa una sezione per riga, nel formato già supportato dalle API:
+
+```text
+progressiva | x,z; x,z; … | coefficienti di scabrezza
+```
+
+Il file **CSV** usa il separatore `;`, il punto per i decimali e questa intestazione esatta:
+
+```text
+progressiva_m;punto;x_m;z_m_slm;coefficiente_tratto_successivo
+```
+
+Contiene una riga per ogni punto. Il coefficiente si riferisce al tratto che inizia in quel punto; nell’ultimo punto di ciascuna sezione la relativa cella deve essere vuota. I numeri dei punti devono essere consecutivi a partire da 1. Le quote `z_m_slm` sono assolute in **m s.l.m.** e il sistema di scabrezza selezionato nella maschera si applica a tutti i coefficienti importati. Esempio di una sezione con quattro punti:
+
+```text
+1000;1;-5.0;3.5;30
+1000;2;0.0;0.5;35
+1000;3;5.0;0.5;30
+1000;4;8.5;3.5;
+```
+
+Dalla maschera si possono scaricare **esempio-sezioni.csv** ed **esempio-sezioni.txt**, che contengono le stesse tre sezioni iniziali e usano coefficienti Gauckler–Strickler. Per importarli senza convertirli, lascia selezionato **Gauckler–Strickler**.
+
 Per compatibilità con le API precedenti, le schede sono serializzate nel formato:
 
 ```text

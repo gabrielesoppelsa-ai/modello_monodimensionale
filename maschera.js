@@ -33,7 +33,10 @@
   const sectionsInput = document.getElementById("sections_text");
   const sectionCountInput = document.getElementById("section_count");
   const sectionsEditor = document.getElementById("sections-editor");
+  const sectionsFileInput = document.getElementById("sections-file");
+  const importStatus = document.getElementById("import-status");
   const prismaticFields = document.querySelectorAll(".prismatic-field");
+  const MAX_IMPORT_BYTES = 1024 * 1024;
   const REPORT_URLS = {
     docx: "/api/relazione-docx",
     pdf: "/api/relazione-pdf"
@@ -77,6 +80,7 @@
   function updateEditorState() {
     const enabled = profileModeInput.value === "variable";
     sectionCountInput.disabled = !enabled;
+    sectionsFileInput.disabled = !enabled;
     sectionsEditor.querySelectorAll("input, button").forEach(control => {
       control.disabled = !enabled;
     });
@@ -161,31 +165,177 @@
   }
 
   function parseSectionsText(text) {
-    const lines = String(text || "").split("\n").filter(line => line.trim());
-    if (lines.length === 0) {
+    if (!String(text || "").trim()) {
       return defaultSectionModels();
     }
+    return parseImportedSections(text, "sezioni.txt");
+  }
+
+  function parseImportedSections(text, filename) {
+    const source = String(text || "").replace(/^\uFEFF/, "");
+    if (!source.trim()) {
+      throw new Error("il file è vuoto");
+    }
+    const firstLine = source.split(/\r\n?|\n/).find(line => line.trim()) || "";
+    const models = /\.csv$/i.test(filename) || firstLine.toLowerCase().startsWith("progressiva_m;")
+      ? parseCsvSections(source)
+      : parseTextSections(source);
+    validateSectionModels(models);
+    return models;
+  }
+
+  function parseTextSections(text) {
     const models = [];
-    for (const line of lines) {
+    const lines = String(text).split(/\r\n?|\n/);
+    lines.forEach((line, index) => {
+      if (!line.trim()) {
+        return;
+      }
+      const lineNumber = index + 1;
       const parts = line.split("|");
       if (parts.length !== 3) {
-        return defaultSectionModels();
+        throw new Error(`Riga ${lineNumber}: usa progressiva | x,z; x,z; … | coefficienti`);
       }
       const points = [];
-      for (const pointText of parts[1].split(";")) {
+      const pointTexts = parts[1].split(";").filter(point => point.trim());
+      pointTexts.forEach((pointText, pointIndex) => {
         const coordinates = pointText.trim().replace(/[()]/g, "").split(",");
-        if (coordinates.length !== 2) {
-          return defaultSectionModels();
+        if (coordinates.length !== 2 || coordinates.some(value => !value.trim())) {
+          throw new Error(`Riga ${lineNumber}, punto ${pointIndex + 1}: scrivi due coordinate x,z`);
         }
         points.push(coordinates.map(value => value.trim()));
-      }
+      });
       models.push({
         chainage: parts[0].trim(),
         points,
         roughness: parts[2].trim()
       });
-    }
+    });
     return models;
+  }
+
+  function parseCsvSections(text) {
+    const expectedHeader = [
+      "progressiva_m",
+      "punto",
+      "x_m",
+      "z_m_slm",
+      "coefficiente_tratto_successivo"
+    ];
+    const lines = String(text).split(/\r\n?|\n/);
+    const headerIndex = lines.findIndex(line => line.trim());
+    if (headerIndex < 0) {
+      throw new Error("il file CSV è vuoto");
+    }
+    const header = lines[headerIndex].split(";").map(value => value.trim().toLowerCase());
+    if (JSON.stringify(header) !== JSON.stringify(expectedHeader)) {
+      throw new Error(`Intestazione CSV non valida: usa ${expectedHeader.join(";")}`);
+    }
+    const groups = new Map();
+    for (let index = headerIndex + 1; index < lines.length; index += 1) {
+      const line = lines[index];
+      if (!line.trim()) {
+        continue;
+      }
+      const lineNumber = index + 1;
+      const cells = line.split(";").map(value => value.trim());
+      if (cells.length !== expectedHeader.length) {
+        throw new Error(`Riga ${lineNumber}: servono 5 colonne separate da ;`);
+      }
+      const [chainageText, pointText, x, z, coefficient] = cells;
+      const chainage = Number(chainageText);
+      const point = Number(pointText);
+      if (!chainageText || !Number.isFinite(chainage)) {
+        throw new Error(`Riga ${lineNumber}: progressiva non numerica`);
+      }
+      if (!pointText || !Number.isInteger(point) || point < 1) {
+        throw new Error(`Riga ${lineNumber}: il numero del punto deve essere un intero positivo`);
+      }
+      if (!x || !Number.isFinite(Number(x)) || !z || !Number.isFinite(Number(z))) {
+        throw new Error(`Riga ${lineNumber}: le coordinate x e z devono essere numeriche`);
+      }
+      const key = String(chainage);
+      if (!groups.has(key)) {
+        groups.set(key, {chainage: chainageText, rows: []});
+      }
+      groups.get(key).rows.push({point, x, z, coefficient, lineNumber});
+    }
+    return Array.from(groups.values()).map(group => {
+      group.rows.sort((first, second) => first.point - second.point);
+      group.rows.forEach((row, index) => {
+        if (row.point !== index + 1) {
+          throw new Error(`Sezione ${group.chainage}: i numeri dei punti devono essere consecutivi a partire da 1`);
+        }
+      });
+      const lastRow = group.rows[group.rows.length - 1];
+      if (lastRow && lastRow.coefficient) {
+        throw new Error(`Riga ${lastRow.lineNumber}: nell’ultimo punto della sezione il coefficiente deve essere vuoto`);
+      }
+      group.rows.slice(0, -1).forEach(row => {
+        const coefficient = Number(row.coefficient);
+        if (!row.coefficient || !Number.isFinite(coefficient) || coefficient <= 0) {
+          throw new Error(`Riga ${row.lineNumber}: serve un coefficiente numerico maggiore di zero`);
+        }
+      });
+      return {
+        chainage: group.chainage,
+        points: group.rows.map(row => [row.x, row.z]),
+        roughness: group.rows.slice(0, -1).map(row => row.coefficient).join(", ")
+      };
+    });
+  }
+
+  function sectionGeometryError(section) {
+    if (!Array.isArray(section.points) || section.points.length < 3 || section.points.length > 10) {
+      return "servono da 3 a 10 punti";
+    }
+    for (let index = 0; index < section.points.length; index += 1) {
+      const point = section.points[index];
+      if (!Array.isArray(point) || point.length !== 2 || point.some(value => !String(value).trim() || !Number.isFinite(Number(value)))) {
+        return `punto ${index + 1}: inserisci coordinate numeriche`;
+      }
+      if (index > 0) {
+        const previous = section.points[index - 1];
+        if (Number(point[0]) < Number(previous[0])) {
+          return `ascisse non crescenti tra i punti ${index} e ${index + 1}`;
+        }
+        if (Number(point[0]) === Number(previous[0]) && Number(point[1]) === Number(previous[1])) {
+          return `punto duplicato ${index + 1}`;
+        }
+      }
+    }
+    return "";
+  }
+
+  function validateSectionModels(models) {
+    if (models.length < 2 || models.length > 101) {
+      throw new Error("servono da 2 a 101 sezioni");
+    }
+    const chainages = new Set();
+    models.forEach((section, index) => {
+      const label = `Sezione ${index + 1}`;
+      const chainage = Number(section.chainage);
+      if (!String(section.chainage).trim() || !Number.isFinite(chainage)) {
+        throw new Error(`${label}: progressiva non numerica`);
+      }
+      if (chainages.has(chainage)) {
+        throw new Error(`${label}: progressiva ${section.chainage} duplicata`);
+      }
+      chainages.add(chainage);
+      const geometryError = sectionGeometryError(section);
+      if (geometryError) {
+        throw new Error(`${label}: ${geometryError}`);
+      }
+      const coefficients = String(section.roughness).trim().split(/[\s,;]+/).filter(value => value);
+      if (coefficients.length !== section.points.length - 1) {
+        throw new Error(`${label}: servono ${section.points.length - 1} coefficienti, uno per segmento`);
+      }
+      coefficients.forEach((value, coefficientIndex) => {
+        if (!Number.isFinite(Number(value)) || Number(value) <= 0) {
+          throw new Error(`${label}: coefficiente ${coefficientIndex + 1} non valido`);
+        }
+      });
+    });
   }
 
   function copySection(section, chainage) {
@@ -267,6 +417,120 @@
     }).join("\n");
   }
 
+  function drawSectionPreview(sectionIndex) {
+    const canvas = document.getElementById(`section-${sectionIndex}-preview`);
+    const status = document.getElementById(`section-${sectionIndex}-preview-status`);
+    if (!canvas || !status) {
+      return;
+    }
+    const section = sectionModels[sectionIndex];
+    const context = canvas.getContext("2d");
+    const width = canvas.width;
+    const height = canvas.height;
+    context.clearRect(0, 0, width, height);
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, width, height);
+    const error = sectionGeometryError(section);
+    if (error) {
+      status.className = "section-preview-status non-valida";
+      status.textContent = `Anteprima non disponibile: ${error}.`;
+      canvas.setAttribute("aria-label", `Sezione ${sectionIndex + 1}: ${error}`);
+      context.fillStyle = "#526175";
+      context.font = "14px Arial";
+      context.textAlign = "center";
+      context.fillText("Dati incompleti o non validi", width / 2, height / 2);
+      return;
+    }
+    const points = section.points.map(point => [Number(point[0]), Number(point[1])]);
+    const xs = points.map(point => point[0]);
+    const zs = points.map(point => point[1]);
+    const bedLevel = Math.min(...zs);
+    const topLevel = Math.max(...zs);
+    let minX = Math.min(...xs);
+    let maxX = Math.max(...xs);
+    let minZ = bedLevel;
+    let maxZ = topLevel;
+    if (maxX - minX < 1e-9) {
+      minX -= 0.5;
+      maxX += 0.5;
+    }
+    if (maxZ - minZ < 1e-9) {
+      minZ -= 0.5;
+      maxZ += 0.5;
+    }
+    const margin = {left: 68, right: 24, top: 48, bottom: 50};
+    const plotWidth = width - margin.left - margin.right;
+    const plotHeight = height - margin.top - margin.bottom;
+    const scale = Math.min(
+      plotWidth / (maxX - minX),
+      plotHeight / (maxZ - minZ)
+    );
+    const offsetX = margin.left + (plotWidth - (maxX - minX) * scale) / 2;
+    const offsetY = margin.top + (plotHeight - (maxZ - minZ) * scale) / 2;
+    const xPixel = x => offsetX + (x - minX) * scale;
+    const yPixel = z => offsetY + (maxZ - z) * scale;
+    const chainage = String(section.chainage).trim();
+    const title = chainage ? `Progressiva ${chainage} m` : "Progressiva non assegnata";
+
+    context.font = "11px Arial";
+    context.lineWidth = 1;
+    for (let index = 0; index <= 5; index += 1) {
+      const x = minX + (maxX - minX) * index / 5;
+      const z = minZ + (maxZ - minZ) * index / 5;
+      context.strokeStyle = "#e5eaf0";
+      context.beginPath();
+      context.moveTo(xPixel(x), yPixel(minZ));
+      context.lineTo(xPixel(x), yPixel(maxZ));
+      context.stroke();
+      context.beginPath();
+      context.moveTo(xPixel(minX), yPixel(z));
+      context.lineTo(xPixel(maxX), yPixel(z));
+      context.stroke();
+      context.fillStyle = "#526175";
+      context.textAlign = "center";
+      context.fillText(formatAxis(x), xPixel(x), height - 22);
+      context.textAlign = "right";
+      context.fillText(formatAxis(z), margin.left - 8, yPixel(z) + 4);
+    }
+
+    context.beginPath();
+    points.forEach((point, index) => {
+      if (index === 0) {
+        context.moveTo(xPixel(point[0]), yPixel(point[1]));
+      } else {
+        context.lineTo(xPixel(point[0]), yPixel(point[1]));
+      }
+    });
+    context.strokeStyle = "#172033";
+    context.lineWidth = 3;
+    context.lineJoin = "round";
+    context.lineCap = "round";
+    context.stroke();
+    points.forEach((point, index) => {
+      const x = xPixel(point[0]);
+      const y = yPixel(point[1]);
+      context.beginPath();
+      context.arc(x, y, 4, 0, Math.PI * 2);
+      context.fillStyle = "#c2410c";
+      context.fill();
+      context.fillStyle = "#172033";
+      context.textAlign = "left";
+      context.fillText(String.fromCharCode(65 + index), x + 7, y - 7);
+    });
+
+    context.fillStyle = "#526175";
+    context.font = "12px Arial";
+    context.textAlign = "center";
+    context.fillText(title, width / 2, 20);
+    context.textAlign = "left";
+    context.fillText("z (m s.l.m.)", 8, 38);
+    context.textAlign = "right";
+    context.fillText("x (m)", width - 12, height - 8);
+    status.className = "section-preview-status";
+    status.textContent = `${points.length} punti · quote da ${bedLevel.toFixed(3)} a ${topLevel.toFixed(3)} m s.l.m.`;
+    canvas.setAttribute("aria-label", `Anteprima Sezione ${sectionIndex + 1}, ${title}, ${points.length} punti`);
+  }
+
   function renderSections() {
     sectionsEditor.textContent = "";
     sectionModels.forEach((section, sectionIndex) => {
@@ -322,10 +586,23 @@
       );
       roughnessInput.spellcheck = false;
       appendField(card, "Coefficienti di scabrezza (uno per segmento)", roughnessInput);
+      card.appendChild(makeElement("h4", "section-preview-title", "Anteprima geometrica"));
+      const preview = makeElement("canvas", "section-preview");
+      preview.id = `section-${sectionIndex}-preview`;
+      preview.width = 640;
+      preview.height = 300;
+      preview.setAttribute("role", "img");
+      preview.setAttribute("aria-label", `Anteprima della Sezione ${sectionIndex + 1}`);
+      preview.textContent = "Il browser non supporta l’anteprima della sezione.";
+      card.appendChild(preview);
+      const previewStatus = makeElement("p", "section-preview-status");
+      previewStatus.id = `section-${sectionIndex}-preview-status`;
+      card.appendChild(previewStatus);
       sectionsEditor.appendChild(card);
     });
     syncSectionsText();
     updateEditorState();
+    sectionModels.forEach((section, index) => drawSectionPreview(index));
   }
 
   function handleSectionInput(event) {
@@ -352,6 +629,7 @@
       return;
     }
     syncSectionsText();
+    drawSectionPreview(Number(card.getAttribute("data-section-index")));
   }
 
   function handleSectionClick(event) {
@@ -387,6 +665,43 @@
       return;
     }
     renderSections();
+  }
+
+  async function importSectionsFile() {
+    const file = sectionsFileInput.files && sectionsFileInput.files[0];
+    if (!file) {
+      return;
+    }
+    importStatus.className = "nota";
+    importStatus.textContent = `Lettura di ${file.name} in corso.`;
+    sectionsFileInput.disabled = true;
+    try {
+      if (file.size > MAX_IMPORT_BYTES) {
+        throw new Error("il file supera la dimensione massima di 1 MiB");
+      }
+      const text = await file.text();
+      const imported = parseImportedSections(text, file.name);
+      sectionModels = imported;
+      sectionCountInput.value = String(imported.length);
+      renderSections();
+      lastProfilePayload = null;
+      setReportButtonsDisabled(true);
+      reportStatus.className = "nota";
+      reportStatus.textContent = "Dati importati: premi Calcola profilo per aggiornare risultati e relazioni.";
+      profileResults.textContent = "Dati importati: premi Calcola profilo per elaborarli.";
+      const context = profileCanvas.getContext("2d");
+      context.clearRect(0, 0, profileCanvas.width, profileCanvas.height);
+      profileErrorBox.hidden = true;
+      profileErrorBox.textContent = "";
+      importStatus.className = "nota";
+      importStatus.textContent = `Importate ${imported.length} sezioni da ${file.name}. Controlla le schede e premi Calcola profilo.`;
+    } catch (error) {
+      importStatus.className = "errore";
+      importStatus.textContent = `Importazione non riuscita: ${error instanceof Error ? error.message : String(error)}. I dati precedenti sono invariati.`;
+    } finally {
+      sectionsFileInput.value = "";
+      sectionsFileInput.disabled = profileModeInput.value !== "variable";
+    }
   }
 
   function renderResults(data) {
@@ -900,6 +1215,7 @@
   sectionCountInput.addEventListener("change", () => {
     resizeSectionsToCount(true);
   });
+  sectionsFileInput.addEventListener("change", importSectionsFile);
   sectionsEditor.addEventListener("input", handleSectionInput);
   sectionsEditor.addEventListener("click", handleSectionClick);
 

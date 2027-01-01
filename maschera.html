@@ -107,6 +107,14 @@
           <label for="section_count">Numero di sezioni (2&ndash;101)</label>
           <input id="section_count" name="section_count" type="number" min="2" max="101" step="1" value="3">
           <p class="aiuto">Ogni scheda contiene progressiva, coordinate e coefficienti della sezione. Servono da 3 a 10 punti per sezione. Le ascisse x sono in metri e le quote z sono <strong>assolute in m s.l.m.</strong>, non profondità. Modifica il numero ed esci dal campo per aggiungere o rimuovere schede. Le sezioni possono essere inserite in qualsiasi ordine: il calcolo le ordina automaticamente per progressiva.</p>
+          <div class="import-sezioni">
+            <label for="sections-file">Importa sezioni da file TXT o CSV</label>
+            <input id="sections-file" name="sections-file" type="file" accept=".txt,.csv,text/plain,text/csv">
+            <p class="aiuto">Il file viene letto soltanto dal browser sul tuo computer e non viene inviato a servizi remoti. Per il TXT usa <strong>progressiva | x,z; x,z; … | coefficienti</strong>. Per il CSV usa il punto decimale e il separatore <strong>;</strong>, con colonne <strong>progressiva_m; punto; x_m; z_m_slm; coefficiente_tratto_successivo</strong>: una riga per punto e coefficiente vuoto nell’ultimo punto di ogni sezione. Il sistema di scabrezza selezionato sopra vale per tutti i coefficienti importati. Se il file non è valido, le schede precedenti restano invariate.</p>
+            <p><a href="/esempio-sezioni.csv" download>Scarica il CSV di esempio</a> &middot; <a href="/esempio-sezioni.txt" download>Scarica il TXT di esempio</a></p>
+            <p id="import-status" class="nota" aria-live="polite"></p>
+          </div>
+          <p class="aiuto">Ogni scheda include un’anteprima della sola geometria inserita, aggiornata mentre modifichi progressive e coordinate.</p>
           <div id="sections-editor"></div>
           <textarea id="sections_text" name="sections_text" hidden disabled>1000 | -5.0,3.5; 0.0,0.5; 5.0,0.5; 8.5,3.5 | 30,35,30
 500 | -5.5,3.25; 0.0,0.25; 5.5,0.25; 9.5,3.25 | 28.57142857142857,40,28.57142857142857

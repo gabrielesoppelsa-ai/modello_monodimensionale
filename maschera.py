@@ -32,6 +32,8 @@ STATIC_FILES = {
     "/maschera.html": ("maschera.html", "text/html; charset=utf-8"),
     "/maschera.css": ("maschera.css", "text/css; charset=utf-8"),
     "/maschera.js": ("maschera.js", "text/javascript; charset=utf-8"),
+    "/esempio-sezioni.csv": ("esempio-sezioni.csv", "text/csv; charset=utf-8"),
+    "/esempio-sezioni.txt": ("esempio-sezioni.txt", "text/plain; charset=utf-8"),
 }
 CSP = (
     "default-src 'self'; script-src 'self'; style-src 'self'; "

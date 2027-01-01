@@ -246,6 +246,45 @@ canvas {
   width: 100%;
 }
 
+.import-sezioni {
+  margin: 14px 0;
+  border: 1px solid #b7c3d0;
+  border-radius: 8px;
+  padding: 12px;
+  background: #f8fafc;
+}
+
+.import-sezioni input[type="file"] {
+  padding: 8px;
+  background: #ffffff;
+}
+
+.import-sezioni a {
+  color: #176b87;
+  font-weight: bold;
+}
+
+.section-preview-title {
+  margin: 16px 0 6px;
+  font-size: 1rem;
+}
+
+.section-preview {
+  margin-top: 6px;
+  background: #ffffff;
+}
+
+.section-preview-status {
+  min-height: 1.4em;
+  margin: 6px 0 0;
+  color: #526175;
+  font-size: 0.85rem;
+}
+
+.section-preview-status.non-valida {
+  color: #a31313;
+}
+
 @media (max-width: 980px) {
   .griglia-input-profilo {
     grid-template-columns: repeat(2, minmax(180px, 1fr));
