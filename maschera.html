@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Modello monodimensionale - Sezioni e profili</title>
+  <link rel="stylesheet" href="/maschera.css">
+  <script src="/maschera.js" defer></script>
+</head>
+<body>
+  <main class="contenitore">
+    <header>
+      <h1>Modello monodimensionale: sezioni e profili di moto variato</h1>
+      <p>Maschera locale &mdash; geometria, moto uniforme e moto permanentemente variato subcritico e supercritico.</p>
+    </header>
+    <section class="pannello menu-calcolo" aria-labelledby="titolo-menu">
+      <h2 id="titolo-menu">Tipo di calcolo</h2>
+      <label for="calculation_mode">Scegli la verifica da eseguire</label>
+      <select id="calculation_mode" name="calculation_mode">
+        <option value="uniform" selected>Verifica di una sezione &ndash; moto uniforme</option>
+        <option value="prismatic">Moto permanente variato &ndash; canale prismatico</option>
+        <option value="variable">Moto permanente variato &ndash; sezioni variabili</option>
+      </select>
+      <p class="aiuto">Il menu mostra soltanto i dati e i risultati della modalità selezionata. La modalità prismatica precedente resta disponibile.</p>
+    </section>
+    <section class="pannello impostazioni-condivise" aria-labelledby="titolo-scabrezza">
+      <h2 id="titolo-scabrezza">Sistema di scabrezza</h2>
+      <label for="roughness_system">Sistema di scabrezza</label>
+      <select id="roughness_system" name="roughness_system">
+        <option value="strickler" selected>Gauckler–Strickler K_s</option>
+        <option value="manning">Manning n</option>
+      </select>
+      <p id="roughness-help" class="aiuto">Un valore K_s in m^(1/3)/s per ogni segmento, nell'ordine sponda sinistra, fondo, sponda destra. Cambiando sistema, i valori vengono convertiti automaticamente con K_s = 1/n. Separali con virgole o vai a capo; serve un coefficiente per ogni segmento (punti meno uno).</p>
+    </section>
+    <div class="griglia">
+      <section id="reference-panel" class="pannello" aria-labelledby="titolo-input">
+        <h2 id="titolo-input">Sezione trasversale e moto uniforme</h2>
+        <form id="form-calcolo">
+          <label for="punti">Punti della sezione (x, z), con quote assolute in m s.l.m.</label>
+          <textarea id="punti" name="punti" rows="9" required spellcheck="false">-5.5, 3.0
+0.0, 0.0
+5.5, 0.0
+9.5, 3.0</textarea>
+          <p class="aiuto">Un punto per riga, con il punto decimale. Servono da 3 a 10 punti ordinati da sinistra a destra; le ascisse x non devono diminuire. Le quote z sono assolute in m s.l.m.</p>
+          <div class="uniform-only">
+            <label for="livello">Quota del pelo libero H (m s.l.m.)</label>
+            <input id="livello" name="livello" type="number" step="any" value="2.5" required>
+          </div>
+          <label id="roughness-label" for="roughness">Coefficienti di Gauckler–Strickler K_s (uno per porzione)</label>
+          <textarea id="roughness" name="roughness" rows="3" required spellcheck="false">28.57142857142857
+40
+28.57142857142857</textarea>
+          <div class="uniform-only">
+            <label for="friction_slope">Pendenza del tratto i₀ (m/m)</label>
+            <input id="friction_slope" name="friction_slope" type="number" step="any" min="0" value="0.0005" required>
+            <p class="aiuto">Per il moto uniforme la pendenza del tratto i₀ coincide con la cadente di attrito S_f; il valore 0.0005 è didattico e modificabile.</p>
+            <button id="calcola" type="submit">Calcola sezione</button>
+          </div>
+        </form>
+        <p id="errore" class="errore" role="alert" hidden></p>
+        <p class="nota">Il server ascolta soltanto su 127.0.0.1. Nessun dato viene inviato a servizi remoti.</p>
+      </section>
+      <section class="pannello uniform-result" aria-labelledby="titolo-risultati">
+        <h2 id="titolo-risultati">Risultati della sezione</h2>
+        <pre id="risultati" aria-live="polite">Premi Calcola sezione per elaborare la sezione.</pre>
+      </section>
+    </div>
+    <section class="pannello disegno uniform-result" aria-labelledby="titolo-disegno">
+      <h2 id="titolo-disegno">Sezione e pelo libero</h2>
+      <p class="legenda"><span class="linea-terreno"></span> contorno &nbsp; <span class="linea-acqua"></span> pelo libero</p>
+      <canvas id="sezione" width="960" height="540" role="img" aria-label="Disegno della sezione trasversale e del pelo libero">
+        Il browser non supporta il disegno della sezione.
+      </canvas>
+    </section>
+    <section id="profile-panel" class="pannello sezione-profilo" aria-labelledby="titolo-profilo" hidden>
+      <h2 id="titolo-profilo">Moto permanente variato &mdash; Standard Step</h2>
+      <p class="aiuto">Sono disponibili il canale prismatico e le sezioni variabili con geometrie e scabrezza proprie. Nel regime subcritico il calcolo parte dal livello a valle e procede verso monte; nel regime supercritico parte dal livello a monte e procede verso valle. Nella rappresentazione, il moto va sempre da monte (sinistra) a valle (destra), e la tabella segue lo stesso ordine. Sono considerate soltanto le perdite distribuite per attrito; i risalti idraulici sono esclusi. Tutti i valori iniziali sono didattici e modificabili.</p>
+      <form id="form-profilo">
+        <input id="profile_mode" name="profile_mode" type="hidden" value="prismatic">
+        <div class="griglia-input-profilo">
+          <div>
+            <label for="profile_discharge">Portata Q (m³/s)</label>
+            <input id="profile_discharge" name="profile_discharge" type="number" step="any" min="0" value="10" required>
+          </div>
+          <div>
+            <label for="profile_regime">Regime del profilo</label>
+            <select id="profile_regime" name="profile_regime">
+              <option value="subcritical" selected>Subcritico &ndash; condizione a valle</option>
+              <option value="supercritical">Supercritico &ndash; condizione a monte</option>
+            </select>
+          </div>
+          <div class="subcritical-boundary">
+            <label for="profile_downstream_level">Quota pelo libero a valle (m s.l.m.)</label>
+            <input id="profile_downstream_level" name="profile_downstream_level" type="number" step="any" value="2.5" required>
+          </div>
+          <div class="supercritical-boundary" hidden>
+            <label for="profile_upstream_level">Quota pelo libero a monte (m s.l.m.)</label>
+            <input id="profile_upstream_level" name="profile_upstream_level" type="number" step="any" value="1.0" required disabled>
+          </div>
+          <div class="prismatic-field">
+            <label for="profile_length">Lunghezza del canale (m)</label>
+            <input id="profile_length" name="profile_length" type="number" step="any" min="0" value="1000" required>
+          </div>
+          <div class="prismatic-field">
+            <label for="profile_reaches">Numero di tratti (1&ndash;100)</label>
+            <input id="profile_reaches" name="profile_reaches" type="number" step="1" min="1" max="100" value="20" required>
+          </div>
+          <div class="prismatic-field">
+            <label for="profile_bed_slope">Pendenza del fondo i₀ (m/m)</label>
+            <input id="profile_bed_slope" name="profile_bed_slope" type="number" step="any" value="0.0005" required>
+          </div>
+          <div>
+            <label for="profile_alpha">Coefficiente di energia α</label>
+            <input id="profile_alpha" name="profile_alpha" type="number" step="any" min="0" value="1.0" required>
+          </div>
+        </div>
+        <div id="variable-sections" hidden>
+          <label for="section_count">Numero di sezioni (2&ndash;101)</label>
+          <input id="section_count" name="section_count" type="number" min="2" max="101" step="1" value="3">
+          <p class="aiuto">Ogni scheda contiene progressiva, coordinate e coefficienti della sezione. Servono da 3 a 10 punti per sezione. Le ascisse x sono in metri e le quote z sono <strong>assolute in m s.l.m.</strong>, non profondità. Modifica il numero ed esci dal campo per aggiungere o rimuovere schede. Le sezioni possono essere inserite in qualsiasi ordine: il calcolo le ordina automaticamente per progressiva.</p>
+          <div class="import-sezioni">
+            <label for="sections-file">Importa sezioni da file TXT o CSV</label>
+            <input id="sections-file" name="sections-file" type="file" accept=".txt,.csv,text/plain,text/csv">
+            <p class="aiuto">Il file viene letto soltanto dal browser sul tuo computer e non viene inviato a servizi remoti. Per il TXT usa <strong>progressiva | x,z; x,z; … | coefficienti</strong>. Per il CSV usa il punto decimale e il separatore <strong>;</strong>, con colonne <strong>progressiva_m; punto; x_m; z_m_slm; coefficiente_tratto_successivo</strong>: una riga per punto e coefficiente vuoto nell’ultimo punto di ogni sezione. Il sistema di scabrezza selezionato sopra vale per tutti i coefficienti importati. Se il file non è valido, le schede precedenti restano invariate.</p>
+            <p><a href="/esempio-sezioni.csv" download>Scarica il CSV di esempio</a> &middot; <a href="/esempio-sezioni.txt" download>Scarica il TXT di esempio</a></p>
+            <p id="import-status" class="nota" aria-live="polite"></p>
+          </div>
+          <p class="aiuto">Ogni scheda include un’anteprima della sola geometria inserita, aggiornata mentre modifichi progressive e coordinate.</p>
+          <div id="sections-editor"></div>
+          <textarea id="sections_text" name="sections_text" hidden disabled>1000 | -5.0,3.5; 0.0,0.5; 5.0,0.5; 8.5,3.5 | 30,35,30
+500 | -5.5,3.25; 0.0,0.25; 5.5,0.25; 9.5,3.25 | 28.57142857142857,40,28.57142857142857
+0 | -5.5,3.0; 0.0,0.0; 5.5,0.0; 9.5,3.0 | 28.57142857142857,40,28.57142857142857</textarea>
+        </div>
+        <p class="aiuto prismatic-field">Nel canale prismatico, la sezione inserita sopra è quella a progressiva 0. A monte, tutte le sue quote vengono traslate di i₀ × progressiva.</p>
+        <p class="aiuto">Il calcolo si interrompe se il profilo raggiunge il flusso critico, se nel ramo supercritico serve un risalto idraulico o se il pelo libero supera la sommità di una sezione.</p>
+        <button id="calcola-profilo" type="submit">Calcola profilo</button>
+        <button id="scarica-docx" type="button" disabled>Scarica relazione DOCX</button>
+        <button id="scarica-pdf" type="button" disabled>Scarica relazione PDF</button>
+      </form>
+      <p id="stato-relazione" class="nota" aria-live="polite">I file DOCX e PDF si riferiscono all'ultimo profilo calcolato correttamente.</p>
+      <p id="errore-profilo" class="errore" role="alert" hidden></p>
+      <pre id="risultati-profilo" aria-live="polite">Premi Calcola profilo per elaborare il profilo.</pre>
+      <h3>Profilo longitudinale</h3>
+      <p class="legenda"><span class="linea-terreno"></span> fondo &nbsp; <span class="linea-acqua"></span> pelo libero &nbsp; &mdash; scale orizzontale e verticale diverse &nbsp; &mdash; senso del moto: da monte (sinistra) a valle (destra)</p>
+      <canvas id="canvas-profilo" width="960" height="420" role="img" aria-label="Profilo longitudinale con monte a sinistra, valle a destra e senso del moto da sinistra a destra">
+        Il browser non supporta il disegno del profilo.
+      </canvas>
+    </section>
+  </main>
+</body>
+</html>
