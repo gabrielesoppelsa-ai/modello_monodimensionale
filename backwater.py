@@ -11,10 +11,12 @@ al livello di ciascuna sezione. Sono esclusi gli urti e le perdite localizzate.
 Il numero di Froude restituito e' V / sqrt(g A / T); la condizione critica
 usa alpha * Fr^2 = 1. Ogni stato riporta n_eq e K_s,eq = 1 / n_eq.
 
-Il calcolo e' limitato ai profili subcritici con un unico livello critico.
-Se il livello critico non e' unico, se il profilo raggiunge il critico
-o se serve un pelo libero oltre la sommita', il calcolo si interrompe con
-un errore invece di restituire una soluzione non valida.
+Il calcolo subcritico parte dal livello assegnato a valle e procede verso
+monte; quello supercritico parte dal livello assegnato a monte e procede
+verso valle. Per entrambi e' richiesto un unico livello critico. Se il
+profilo raggiunge il critico, se nel ramo supercritico serve un risalto
+idraulico o se serve un pelo libero oltre la sommita', il calcolo si
+interrompe con un errore invece di restituire una soluzione non valida.
 """
 
 from dataclasses import dataclass, replace
@@ -346,6 +348,141 @@ def compute_backwater(
         energy_residual = residual(level)
         states.append(replace(upstream, energy_residual=energy_residual))
 
+    return states
+
+
+def compute_supercritical(
+    sections: Sequence[BackwaterSection],
+    discharge: float,
+    upstream_level: float,
+    alpha: float = DEFAULT_ALPHA,
+    gravity: float = DEFAULT_GRAVITY,
+    level_tolerance: float = DEFAULT_LEVEL_TOLERANCE,
+    max_iterations: int = DEFAULT_MAX_ITERATIONS,
+) -> List[BackwaterState]:
+    """Calcola da monte verso valle e restituisce progressive crescenti."""
+    discharge = _require_positive(discharge, "la portata")
+    upstream_level = _require_finite(upstream_level, "il livello a monte")
+    alpha = _require_positive(alpha, "il coefficiente alpha")
+    gravity = _require_positive(gravity, "l'accelerazione di gravita'")
+    level_tolerance = _require_positive(
+        level_tolerance,
+        "la tolleranza sul livello",
+    )
+    if (
+        isinstance(max_iterations, bool)
+        or not isinstance(max_iterations, int)
+        or max_iterations <= 0
+    ):
+        raise ValueError("il numero massimo di iterazioni deve essere un intero positivo")
+
+    ordered_sections = list(sections)
+    if len(ordered_sections) < 2:
+        raise ValueError("servono almeno due sezioni per calcolare il profilo")
+    for previous, current in zip(ordered_sections, ordered_sections[1:]):
+        if current.chainage <= previous.chainage:
+            raise ValueError(
+                "le progressive devono crescere strettamente da valle verso monte"
+            )
+
+    first = ordered_sections[-1]
+    first_state = _state(first, upstream_level, discharge, alpha, gravity)
+    first_critical = _critical_level(
+        first,
+        discharge,
+        alpha,
+        gravity,
+        level_tolerance,
+        max_iterations,
+    )
+    if upstream_level >= first_critical or alpha * first_state.froude ** 2 <= 1.0:
+        raise ValueError(
+            "il livello assegnato a monte produce flusso critico o subcritico: "
+            "per il profilo supercritico serve un livello a monte inferiore "
+            "al livello critico"
+        )
+    states = [first_state]
+
+    for section in reversed(ordered_sections[:-1]):
+        upstream = states[-1]
+        distance = upstream.chainage - section.chainage
+        critical = _critical_level(
+            section,
+            discharge,
+            alpha,
+            gravity,
+            level_tolerance,
+            max_iterations,
+        )
+        bed = section.bed_level
+        top = section.top_level
+        geometry_tolerance = 1e-9 * max(1.0, abs(bed), abs(top))
+        lower = bed + max(10.0 * geometry_tolerance, (top - bed) * 1e-7)
+
+        def residual(level: float) -> float:
+            downstream = _state(section, level, discharge, alpha, gravity)
+            return (
+                upstream.total_head
+                - downstream.total_head
+                - distance
+                * (upstream.friction_slope + downstream.friction_slope)
+                * 0.5
+            )
+
+        upper = critical
+        lower_residual = residual(lower)
+        upper_residual = residual(upper)
+        energy_tolerance = 1e-9 * max(
+            1.0,
+            abs(upstream.total_head),
+            abs(section.bed_level),
+            abs(section.top_level),
+        )
+        if lower >= upper or lower_residual >= -energy_tolerance:
+            raise ValueError(
+                f"alla progressiva {section.chainage:g} il livello supercritico "
+                "e' troppo vicino al fondo per essere risolto numericamente"
+            )
+        if upper_residual <= energy_tolerance:
+            raise ValueError(
+                f"alla progressiva {section.chainage:g} non esiste un profilo "
+                "supercritico senza risalto idraulico: il tratto richiederebbe "
+                "flusso critico o subcritico"
+            )
+
+        for _ in range(max_iterations):
+            middle = (lower + upper) * 0.5
+            middle_residual = residual(middle)
+            if abs(middle_residual) <= energy_tolerance:
+                lower = middle
+                upper = middle
+                break
+            if middle_residual > 0.0:
+                upper = middle
+            else:
+                lower = middle
+        level = (lower + upper) * 0.5
+        downstream = _state(section, level, discharge, alpha, gravity)
+        if alpha * downstream.froude ** 2 <= 1.0:
+            raise ValueError(
+                f"alla progressiva {section.chainage:g} il profilo raggiunge "
+                "il flusso critico: il risalto idraulico non e' modellato"
+            )
+        states.append(downstream)
+
+    states.reverse()
+    for index in range(1, len(states)):
+        downstream = states[index - 1]
+        upstream = states[index]
+        distance = upstream.chainage - downstream.chainage
+        energy_residual = (
+            upstream.total_head
+            - downstream.total_head
+            - distance
+            * (downstream.friction_slope + upstream.friction_slope)
+            * 0.5
+        )
+        states[index] = replace(upstream, energy_residual=energy_residual)
     return states
 
 

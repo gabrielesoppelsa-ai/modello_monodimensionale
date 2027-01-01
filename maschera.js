@@ -23,6 +23,7 @@
   const profileResults = document.getElementById("risultati-profilo");
   const profileCanvas = document.getElementById("canvas-profilo");
   const profileModeInput = document.getElementById("profile_mode");
+  const profileRegimeInput = document.getElementById("profile_regime");
   const calculationModeInput = document.getElementById("calculation_mode");
   const referencePanel = document.getElementById("reference-panel");
   const referenceTitle = document.getElementById("titolo-input");
@@ -46,6 +47,7 @@
   const profileFields = {
     discharge: document.getElementById("profile_discharge"),
     downstreamLevel: document.getElementById("profile_downstream_level"),
+    upstreamLevel: document.getElementById("profile_upstream_level"),
     length: document.getElementById("profile_length"),
     reaches: document.getElementById("profile_reaches"),
     bedSlope: document.getElementById("profile_bed_slope"),
@@ -86,6 +88,24 @@
     });
   }
 
+  function updateProfileRegime() {
+    const supercritical = profileRegimeInput.value === "supercritical";
+    document.querySelectorAll(".subcritical-boundary").forEach(field => {
+      field.hidden = supercritical;
+      const control = field.querySelector("input, textarea, select");
+      if (control) {
+        control.disabled = supercritical;
+      }
+    });
+    document.querySelectorAll(".supercritical-boundary").forEach(field => {
+      field.hidden = !supercritical;
+      const control = field.querySelector("input, textarea, select");
+      if (control) {
+        control.disabled = !supercritical;
+      }
+    });
+  }
+
   function updateProfileMode() {
     const variable = profileModeInput.value === "variable";
     prismaticFields.forEach(field => {
@@ -98,6 +118,7 @@
     variableSections.hidden = !variable;
     sectionsInput.disabled = !variable;
     updateEditorState();
+    updateProfileRegime();
   }
 
   function updateCalculationMode() {
@@ -732,7 +753,7 @@
       lines.push(
         "",
         "Moto uniforme:",
-        `  Cadente di attrito S_f: ${formatNumber(data.friction_slope)} m/m`,
+        `  Pendenza del tratto i₀: ${formatNumber(data.friction_slope)} m/m`,
         `  Coefficienti ${inputName} inseriti: ${data.roughness_values.map(formatCoefficient).join(", ")}`,
         `  K_s equivalente Einstein–Banks [m^(1/3)/s]: ${formatEquivalent(data.equivalent_strickler_k)}`,
         `  n equivalente Einstein–Banks [s/m^(1/3)]: ${formatEquivalent(data.equivalent_manning_n)}`,
@@ -900,9 +921,18 @@
   function renderProfile(data) {
     const inputName = data.roughness_system === "strickler" ? "Gauckler–Strickler K_s" : "Manning n";
     const modeName = data.profile_mode === "variable" ? "Sezioni variabili" : "Canale prismatico";
+    const supercritical = data.flow_regime === "supercritical";
+    const regimeName = supercritical ? "Supercritico" : "Subcritico";
+    const direction = supercritical ? "da monte a valle" : "da valle a monte";
+    const boundary = supercritical
+      ? `  Quota pelo libero a monte assegnata: ${formatNumber(data.upstream_level)} m s.l.m.`
+      : `  Quota pelo libero a valle assegnata: ${formatNumber(data.downstream_level)} m s.l.m.`;
     const lines = [
       "Profilo in direzione del moto: da monte a valle (da sinistra a destra)",
       `  Modalità: ${modeName}`,
+      `  Regime: ${regimeName}`,
+      `  Direzione di calcolo: ${direction}`,
+      boundary,
       `  Portata Q: ${formatNumber(data.discharge)} m³/s`
     ];
     if (data.bed_slope !== undefined) {
@@ -1058,9 +1088,11 @@
       roughness_text: roughnessInput.value,
       roughness_system: roughnessSystemInput.value,
       profile_mode: profileModeInput.value,
+      flow_regime: profileRegimeInput.value,
       sections_text: sectionsInput.value,
       discharge: profileFields.discharge.value,
       downstream_level: profileFields.downstreamLevel.value,
+      upstream_level: profileFields.upstreamLevel.value,
       length: profileFields.length.value,
       reach_count: profileFields.reaches.value,
       bed_slope: profileFields.bedSlope.value,
@@ -1203,6 +1235,19 @@
     } else {
       calcolaProfilo();
     }
+  });
+
+  profileRegimeInput.addEventListener("change", () => {
+    updateProfileRegime();
+    lastProfilePayload = null;
+    setReportButtonsDisabled(true);
+    profileErrorBox.hidden = true;
+    profileErrorBox.textContent = "";
+    profileResults.textContent = "Regime modificato: premi Calcola profilo.";
+    reportStatus.className = "nota";
+    reportStatus.textContent = "Premi Calcola profilo per aggiornare risultati e relazioni.";
+    const context = profileCanvas.getContext("2d");
+    context.clearRect(0, 0, profileCanvas.width, profileCanvas.height);
   });
 
   profileModeInput.addEventListener("change", () => {

@@ -1,4 +1,4 @@
-"""Maschera web locale per geometria, portata e profili di rigurgito."""
+"""Maschera web locale per geometria, portata e profili di moto variato."""
 
 import argparse
 import json
@@ -14,7 +14,9 @@ from urllib.parse import urlsplit
 from backwater import (
     MAX_REACHES,
     BackwaterSection,
+    BackwaterState,
     compute_backwater,
+    compute_supercritical,
     prismatic_sections,
 )
 from geometry import CrossSection
@@ -263,6 +265,41 @@ def parse_reach_count(value: Any) -> int:
     return count
 
 
+def _profile_calculation(
+    sections: List[BackwaterSection],
+    discharge_value: Any,
+    downstream_level_value: Any,
+    upstream_level_value: Any,
+    alpha_value: Any,
+    flow_regime: str,
+) -> Tuple[float, float, List[BackwaterState], Dict[str, float]]:
+    discharge = parse_positive_value(discharge_value, "La portata Q")
+    alpha = parse_positive_value(alpha_value, "Il coefficiente alpha")
+    if flow_regime == "subcritical":
+        downstream_level = parse_level(downstream_level_value)
+        states = compute_backwater(
+            sections,
+            discharge,
+            downstream_level,
+            alpha=alpha,
+        )
+        boundary = {"downstream_level": downstream_level}
+    elif flow_regime == "supercritical":
+        upstream_level = parse_level(upstream_level_value)
+        states = compute_supercritical(
+            sections,
+            discharge,
+            upstream_level,
+            alpha=alpha,
+        )
+        boundary = {"upstream_level": upstream_level}
+    else:
+        raise ValueError(
+            "Il regime del profilo deve essere 'subcritical' o 'supercritical'"
+        )
+    return discharge, alpha, states, boundary
+
+
 def calculate_profile(
     points_text: str,
     manning_text: str,
@@ -273,6 +310,8 @@ def calculate_profile(
     bed_slope_value: Any,
     alpha_value: Any,
     roughness_system: str = "manning",
+    flow_regime: str = "subcritical",
+    upstream_level_value: Any = None,
 ) -> Dict[str, Any]:
     """Calcola il profilo Standard Step di un canale prismatico."""
     points = parse_points(points_text)
@@ -285,12 +324,9 @@ def calculate_profile(
             f"Servono {len(points) - 1} coefficienti di scabrezza, "
             f"uno per porzione; ricevuti {len(manning_values)}"
         )
-    discharge = parse_positive_value(discharge_value, "La portata Q")
-    downstream_level = parse_level(downstream_level_value)
     length = parse_positive_value(length_value, "La lunghezza del canale")
     reach_count = parse_reach_count(reach_count_value)
     bed_slope = parse_finite_value(bed_slope_value, "La pendenza del fondo")
-    alpha = parse_positive_value(alpha_value, "Il coefficiente alpha")
     sections = prismatic_sections(
         points,
         manning_values,
@@ -298,16 +334,19 @@ def calculate_profile(
         reach_count,
         bed_slope,
     )
-    states = compute_backwater(
+    discharge, alpha, states, boundary = _profile_calculation(
         sections,
-        discharge,
-        downstream_level,
-        alpha=alpha,
+        discharge_value,
+        downstream_level_value,
+        upstream_level_value,
+        alpha_value,
+        flow_regime,
     )
     return {
         "profile_mode": "prismatic",
+        "flow_regime": flow_regime,
         "discharge": discharge,
-        "downstream_level": downstream_level,
+        **boundary,
         "length": length,
         "reach_count": reach_count,
         "bed_slope": bed_slope,
@@ -407,25 +446,27 @@ def calculate_variable_profile(
     discharge_value: Any,
     downstream_level_value: Any,
     alpha_value: Any,
+    flow_regime: str = "subcritical",
+    upstream_level_value: Any = None,
 ) -> Dict[str, Any]:
     """Calcola il profilo Standard Step con sezioni variabili."""
     sections, input_sections = parse_variable_sections(
         sections_text,
         roughness_system,
     )
-    discharge = parse_positive_value(discharge_value, "La portata Q")
-    downstream_level = parse_level(downstream_level_value)
-    alpha = parse_positive_value(alpha_value, "Il coefficiente alpha")
-    states = compute_backwater(
+    discharge, alpha, states, boundary = _profile_calculation(
         sections,
-        discharge,
-        downstream_level,
-        alpha=alpha,
+        discharge_value,
+        downstream_level_value,
+        upstream_level_value,
+        alpha_value,
+        flow_regime,
     )
     return {
         "profile_mode": "variable",
+        "flow_regime": flow_regime,
         "discharge": discharge,
-        "downstream_level": downstream_level,
+        **boundary,
         "downstream_chainage": sections[0].chainage,
         "upstream_chainage": sections[-1].chainage,
         "length": sections[-1].chainage - sections[0].chainage,
@@ -537,6 +578,7 @@ class MascheraHandler(BaseHTTPRequestHandler):
             if "roughness_text" in payload or "sections_text" in payload
             else "manning",
         )
+        flow_regime = payload.get("flow_regime", "subcritical")
         report_body = None
         report_content_type = ""
         report_filename = ""
@@ -553,6 +595,8 @@ class MascheraHandler(BaseHTTPRequestHandler):
                         payload.get("discharge", ""),
                         payload.get("downstream_level", ""),
                         payload.get("alpha", ""),
+                        flow_regime=flow_regime,
+                        upstream_level_value=payload.get("upstream_level"),
                     )
                 elif profile_mode == "prismatic":
                     result = calculate_profile(
@@ -565,6 +609,8 @@ class MascheraHandler(BaseHTTPRequestHandler):
                         payload.get("bed_slope", ""),
                         payload.get("alpha", ""),
                         roughness_system,
+                        flow_regime=flow_regime,
+                        upstream_level_value=payload.get("upstream_level"),
                     )
                 else:
                     raise ValueError(

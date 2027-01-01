@@ -3,6 +3,7 @@ import unittest
 from backwater import (
     BackwaterSection,
     compute_backwater,
+    compute_supercritical,
     prismatic_sections,
 )
 from geometry import CrossSection
@@ -231,6 +232,106 @@ class TestBackwater(unittest.TestCase):
             compute_backwater(sections[:1], 1.0, 1.5)
         with self.assertRaises(ValueError):
             compute_backwater(list(reversed(sections)), 1.0, 1.5)
+
+
+class TestSupercritical(unittest.TestCase):
+    def setUp(self):
+        self.slope = 0.02
+        self.depth = 0.5
+        self.discharge = rectangular_discharge(self.depth, self.slope)
+        self.sections = prismatic_sections(
+            RECTANGULAR_POINTS,
+            RECTANGULAR_N,
+            length=100.0,
+            reach_count=4,
+            bed_slope=self.slope,
+        )
+        self.upstream_level = self.sections[-1].bed_level + self.depth
+
+    def test_moto_uniforme_supercritico_rettangolare(self):
+        states = compute_supercritical(
+            self.sections,
+            self.discharge,
+            self.upstream_level,
+        )
+        self.assertEqual(
+            [state.chainage for state in states],
+            [0.0, 25.0, 50.0, 75.0, 100.0],
+        )
+        for state in states:
+            self.assertAlmostEqual(state.depth, self.depth, places=6)
+            self.assertGreater(state.froude, 1.0)
+            self.assertLess(abs(state.energy_residual), 1e-7)
+        for downstream, upstream in zip(states, states[1:]):
+            distance = upstream.chainage - downstream.chainage
+            expected = (
+                upstream.total_head
+                - downstream.total_head
+                - distance
+                * (downstream.friction_slope + upstream.friction_slope)
+                * 0.5
+            )
+            self.assertAlmostEqual(upstream.energy_residual, expected, places=12)
+
+    def test_rifiuta_condizione_a_monte_subcritica(self):
+        with self.assertRaisesRegex(ValueError, "critico o subcritico"):
+            compute_supercritical(
+                self.sections,
+                self.discharge,
+                self.sections[-1].bed_level + 2.0,
+            )
+
+    def test_esclude_risalto_idraulico(self):
+        raised_points = [(x, z + 10.0) for x, z in RECTANGULAR_POINTS]
+        sections = [
+            BackwaterSection(
+                0.0,
+                CrossSection(raised_points),
+                tuple(RECTANGULAR_N),
+            ),
+            BackwaterSection(
+                100.0,
+                CrossSection(RECTANGULAR_POINTS),
+                tuple(RECTANGULAR_N),
+            ),
+        ]
+        with self.assertRaisesRegex(ValueError, "risalto idraulic"):
+            compute_supercritical(sections, self.discharge, self.depth)
+
+    def test_input_supercritici_non_validi(self):
+        for discharge in (0.0, -1.0, float("nan")):
+            with self.subTest(discharge=discharge):
+                with self.assertRaises(ValueError):
+                    compute_supercritical(
+                        self.sections,
+                        discharge,
+                        self.upstream_level,
+                    )
+        with self.assertRaises(ValueError):
+            compute_supercritical(
+                self.sections,
+                self.discharge,
+                self.upstream_level,
+                alpha=0.0,
+            )
+        with self.assertRaises(ValueError):
+            compute_supercritical(
+                self.sections[:1],
+                self.discharge,
+                self.upstream_level,
+            )
+        with self.assertRaises(ValueError):
+            compute_supercritical(
+                list(reversed(self.sections)),
+                self.discharge,
+                self.upstream_level,
+            )
+        with self.assertRaisesRegex(ValueError, "esondazione"):
+            compute_supercritical(
+                self.sections,
+                self.discharge,
+                self.sections[-1].top_level + 1.0,
+            )
 
 
 if __name__ == "__main__":

@@ -50,6 +50,29 @@ VARIABLE_PAYLOAD = {
     "downstream_level": "2.5",
     "alpha": "1.0",
 }
+SUPERCRITICAL_PROFILE_PAYLOAD = dict(
+    PROFILE_PAYLOAD,
+    flow_regime="supercritical",
+    upstream_level="25.5",
+    bed_slope="0.025",
+)
+SUPERCRITICAL_VARIABLE_SECTIONS_TEXT = (
+    "1000 | -5.5,28.0; 0.0,25.0; 5.5,25.0; 9.5,28.0 | "
+    "28.57142857142857,40,28.57142857142857\n"
+    "500 | -5.5,15.5; 0.0,12.5; 5.5,12.5; 9.5,15.5 | "
+    "28.57142857142857,40,28.57142857142857\n"
+    "0 | -5.5,3.0; 0.0,0.0; 5.5,0.0; 9.5,3.0 | "
+    "28.57142857142857,40,28.57142857142857"
+)
+SUPERCRITICAL_VARIABLE_PAYLOAD = {
+    "profile_mode": "variable",
+    "sections_text": SUPERCRITICAL_VARIABLE_SECTIONS_TEXT,
+    "roughness_system": "strickler",
+    "flow_regime": "supercritical",
+    "discharge": "10",
+    "upstream_level": "25.5",
+    "alpha": "1.0",
+}
 
 
 def profile_from_payload(payload):
@@ -68,6 +91,8 @@ def profile_from_payload(payload):
         payload["bed_slope"],
         payload["alpha"],
         payload.get("roughness_system", "manning"),
+        flow_regime=payload.get("flow_regime", "subcritical"),
+        upstream_level_value=payload.get("upstream_level"),
     )
 
 
@@ -76,8 +101,10 @@ def variable_profile_from_payload(payload):
         payload["sections_text"],
         payload.get("roughness_system", "strickler"),
         payload["discharge"],
-        payload["downstream_level"],
+        payload.get("downstream_level"),
         payload["alpha"],
+        flow_regime=payload.get("flow_regime", "subcritical"),
+        upstream_level_value=payload.get("upstream_level"),
     )
 
 
@@ -216,6 +243,18 @@ class TestInputMaschera(unittest.TestCase):
             1.0 / result["profile"][-1]["equivalent_manning_n"],
         )
 
+    def test_calculate_profile_supercritico_da_monte_a_valle(self):
+        result = profile_from_payload(SUPERCRITICAL_PROFILE_PAYLOAD)
+        self.assertEqual(result["flow_regime"], "supercritical")
+        self.assertEqual(result["upstream_level"], 25.5)
+        self.assertNotIn("downstream_level", result)
+        self.assertEqual(result["profile"][-1]["chainage"], 1000.0)
+        self.assertEqual(result["profile"][-1]["water_level"], 25.5)
+        self.assertAlmostEqual(result["profile"][-1]["depth"], 0.5)
+        self.assertAlmostEqual(result["profile"][0]["water_level"], 0.4968248804305567)
+        self.assertTrue(all(state["froude"] > 1.0 for state in result["profile"]))
+        self.assertLess(result["max_energy_residual"], 1e-7)
+
     def test_parse_variable_sections(self):
         sections, metadata = parse_variable_sections(
             VARIABLE_SECTIONS_TEXT,
@@ -240,6 +279,19 @@ class TestInputMaschera(unittest.TestCase):
         self.assertAlmostEqual(upstream["equivalent_strickler_k"], 31.740644651937018)
         self.assertLess(result["max_energy_residual"], 1e-6)
 
+    def test_calculate_variable_profile_supercritico(self):
+        result = variable_profile_from_payload(SUPERCRITICAL_VARIABLE_PAYLOAD)
+        self.assertEqual(result["flow_regime"], "supercritical")
+        self.assertEqual(result["upstream_level"], 25.5)
+        self.assertEqual(
+            [state["chainage"] for state in result["profile"]],
+            [0.0, 500.0, 1000.0],
+        )
+        self.assertEqual(result["profile"][-1]["water_level"], 25.5)
+        self.assertAlmostEqual(result["profile"][0]["water_level"], 0.49959977219237744)
+        self.assertTrue(all(state["froude"] > 1.0 for state in result["profile"]))
+        self.assertLess(result["max_energy_residual"], 1e-7)
+
     def test_variable_sections_input_non_validi(self):
         rows = VARIABLE_SECTIONS_TEXT.splitlines()
         cases = (
@@ -263,6 +315,8 @@ class TestInputMaschera(unittest.TestCase):
             {"reach_count": "2.5"},
             {"downstream_level": "0.1"},
             {"manning_text": "0.035, 0.025"},
+            {"flow_regime": "invalid"},
+            {"flow_regime": "supercritical"},
         ):
             with self.subTest(overrides=overrides):
                 payload = dict(PROFILE_PAYLOAD, **overrides)
@@ -306,6 +360,9 @@ class TestServerMaschera(unittest.TestCase):
             ("/", b"form-profilo"),
             ("/", b"roughness_system"),
             ("/", b"profile_mode"),
+            ("/", b"profile_regime"),
+            ("/", b"profile_upstream_level"),
+            ("/", "Pendenza del tratto i₀ (m/m)".encode("utf-8")),
             ("/", b"calculation_mode"),
             ("/", b"reference-panel"),
             ("/", b"profile-panel"),
@@ -326,6 +383,9 @@ class TestServerMaschera(unittest.TestCase):
             ("/maschera.js", b"drawProfile"),
             ("/maschera.js", b"updateRoughnessLabel"),
             ("/maschera.js", b"updateProfileMode"),
+            ("/maschera.js", b"updateProfileRegime"),
+            ("/maschera.js", b"flow_regime"),
+            ("/maschera.js", b"upstream_level"),
             ("/maschera.js", b"updateCalculationMode"),
             ("/maschera.js", b"renderSections"),
             ("/maschera.js", b"resizeSectionsToCount"),
@@ -429,6 +489,34 @@ class TestServerMaschera(unittest.TestCase):
         self.assertAlmostEqual(result["profile"][-1]["water_level"], 2.627760622470376)
         self.assertAlmostEqual(result["profile"][-1]["equivalent_strickler_k"], 31.937809091876534)
 
+    def test_api_profilo_supercritico(self):
+        status, _, body = self.request(
+            "POST",
+            "/api/profilo",
+            SUPERCRITICAL_PROFILE_PAYLOAD,
+        )
+        self.assertEqual(status, 200)
+        result = json.loads(body)
+        self.assertEqual(result["flow_regime"], "supercritical")
+        self.assertEqual(result["upstream_level"], 25.5)
+        self.assertEqual(result["profile"][-1]["water_level"], 25.5)
+        self.assertTrue(all(state["froude"] > 1.0 for state in result["profile"]))
+
+    def test_api_profilo_variabile_supercritico(self):
+        status, _, body = self.request(
+            "POST",
+            "/api/profilo",
+            SUPERCRITICAL_VARIABLE_PAYLOAD,
+        )
+        self.assertEqual(status, 200)
+        result = json.loads(body)
+        self.assertEqual(result["flow_regime"], "supercritical")
+        self.assertEqual(result["profile"][-1]["water_level"], 25.5)
+        self.assertEqual(
+            [state["chainage"] for state in result["profile"]],
+            [0.0, 500.0, 1000.0],
+        )
+
     def test_api_profilo_variabile_strickler(self):
         status, _, body = self.request(
             "POST",
@@ -511,6 +599,21 @@ class TestServerMaschera(unittest.TestCase):
         self.assertIn("-5.500", document)
         self.assertIn("2.628", document)
 
+    def test_api_relazione_docx_supercritico(self):
+        status, _, body = self.request(
+            "POST",
+            "/api/relazione-docx",
+            SUPERCRITICAL_VARIABLE_PAYLOAD,
+        )
+        self.assertEqual(status, 200)
+        with ZipFile(BytesIO(body)) as archive:
+            document = archive.read("word/document.xml").decode("utf-8")
+        self.assertIn("Supercritico", document)
+        self.assertIn("Da monte a valle", document)
+        self.assertIn("Quota del pelo libero a monte", document)
+        self.assertIn("25.500", document)
+        self.assertIn("risalti idraulici", document)
+
     def test_api_relazione_docx_rifiuta_input_non_valido(self):
         payload = dict(VARIABLE_PAYLOAD, discharge="0")
         status, headers, body = self.request(
@@ -551,6 +654,18 @@ class TestServerMaschera(unittest.TestCase):
         self.assertIn(b"Manning n", body)
         self.assertIn(b"-5.500", body)
         self.assertIn(b"2.628", body)
+
+    def test_api_relazione_pdf_supercritico(self):
+        status, _, body = self.request(
+            "POST",
+            "/api/relazione-pdf",
+            SUPERCRITICAL_VARIABLE_PAYLOAD,
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(body.startswith(b"%PDF-1.4"))
+        self.assertIn(b"Supercritico", body)
+        self.assertIn(b"Da monte a valle", body)
+        self.assertIn(b"25.500", body)
 
     def test_api_relazione_pdf_rifiuta_input_non_valido(self):
         payload = dict(VARIABLE_PAYLOAD, discharge="0")

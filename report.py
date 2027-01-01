@@ -110,14 +110,27 @@ def _points_rows(points: Sequence[Point]) -> List[List[Any]]:
 
 
 def _general_rows(result: Dict[str, Any]) -> List[List[Any]]:
+    supercritical = result.get("flow_regime", "subcritical") == "supercritical"
+    boundary_key = "upstream_level" if supercritical else "downstream_level"
+    boundary_label = (
+        "Quota del pelo libero a monte (assegnata)"
+        if supercritical
+        else "Quota del pelo libero a valle (assegnata)"
+    )
     rows: List[List[Any]] = [
         ["Grandezza", "Valore", "Unità"],
         ["Portata Q", _metric(result["discharge"]), "m³/s"],
         [
-            "Quota del pelo libero a valle",
-            _metric(result["downstream_level"]),
-            "m",
+            "Regime del profilo",
+            "Supercritico" if supercritical else "Subcritico",
+            "adim.",
         ],
+        [
+            "Direzione di calcolo",
+            "Da monte a valle" if supercritical else "Da valle a monte",
+            "adim.",
+        ],
+        [boundary_label, _metric(result[boundary_key]), "m"],
     ]
     if "downstream_chainage" in result:
         rows.extend(
@@ -233,11 +246,34 @@ def build_report_blocks(
         if result["profile_mode"] == "variable"
         else "Canale prismatico"
     )
+    supercritical = result.get("flow_regime", "subcritical") == "supercritical"
+    subtitle = (
+        "Profilo supercritico – Metodo Standard Step"
+        if supercritical
+        else "Profilo di rigurgito – Metodo Standard Step"
+    )
+    direction_note = (
+        "Il calcolo parte dal livello assegnato a monte e procede da monte "
+        "verso valle; la tabella è presentata nello stesso ordine."
+        if supercritical
+        else "Le progressive di calcolo crescono da valle verso monte; "
+        "la tabella è presentata da monte a valle solo per rappresentazione."
+    )
+    limits_note = (
+        "Sono considerati soltanto profili supercritici con un unico livello "
+        "critico. I risalti idraulici, le perdite localizzate, le opere "
+        "idrauliche e le esondazioni sono esclusi; se serve una transizione "
+        "attraverso il flusso critico, il calcolo si interrompe."
+        if supercritical
+        else "Sono considerati soltanto profili subcritici con un unico "
+        "livello critico. Non sono incluse perdite localizzate, opere "
+        "idrauliche ed esondazioni."
+    )
     roughness, unit = _roughness(result)
     blocks = [
         _paragraph_block("Modello monodimensionale", "organization"),
         _paragraph_block("Relazione di calcolo idraulico", "title"),
-        _paragraph_block("Profilo di rigurgito – Metodo Standard Step", "subtitle"),
+        _paragraph_block(subtitle, "subtitle"),
         _paragraph_block("1. Dati generali", "heading"),
         _paragraph_block(f"Modalità: {mode}", "body"),
         _paragraph_block(f"Sistema di scabrezza: {roughness} [{unit}]", "body"),
@@ -264,22 +300,13 @@ def build_report_blocks(
                 "equivalente è calcolata con la formulazione di Einstein–Banks.",
                 "body",
             ),
-            _paragraph_block(
-                "Le progressive di calcolo crescono da valle verso monte; "
-                "la tabella è presentata da monte a valle solo per rappresentazione.",
-                "body",
-            ),
+            _paragraph_block(direction_note, "body"),
             _paragraph_block(
                 "Le pendenze sono grandezze adimensionali, espresse numericamente "
                 "come rapporto m/m.",
                 "body",
             ),
-            _paragraph_block(
-                "Sono considerati soltanto profili subcritici con un unico "
-                "livello critico. Non sono incluse perdite localizzate, opere "
-                "idrauliche ed esondazioni.",
-                "body",
-            ),
+            _paragraph_block(limits_note, "body"),
             _paragraph_block(
                 "Per le sezioni variabili il calcolo è effettuato soltanto "
                 "nelle sezioni inserite, senza interpolazioni aggiuntive.",

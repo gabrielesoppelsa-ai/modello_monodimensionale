@@ -1,6 +1,6 @@
 # Modello monodimensionale
 
-Programma didattico e professionale in sviluppo per il calcolo idrodinamico fluviale monodimensionale. Calcola la geometria bagnata di sezioni trasversali descritte da 3 a 10 punti, la portata in moto uniforme con scabrezza differenziata secondo Einstein–Banks e profili di rigurgito subcritici con il metodo Standard Step.
+Programma didattico e professionale in sviluppo per il calcolo idrodinamico fluviale monodimensionale. Calcola la geometria bagnata di sezioni trasversali descritte da 3 a 10 punti, la portata in moto uniforme con scabrezza differenziata secondo Einstein–Banks e profili di moto permanente variato subcritici e supercritici con il metodo Standard Step.
 
 ## Avvio della maschera interattiva
 
@@ -22,12 +22,12 @@ Si apre automaticamente il browser all'indirizzo locale `http://127.0.0.1:8765/`
 
 Nella maschera:
 
-1. scegli nel menu **Tipo di calcolo** la verifica di una sezione a moto uniforme, il moto permanente variato in canale prismatico oppure quello con sezioni variabili;
+1. scegli nel menu **Tipo di calcolo** la verifica di una sezione a moto uniforme, il moto permanente variato in canale prismatico oppure quello con sezioni variabili; per un profilo scegli anche il **Regime del profilo** subcritico o supercritico;
 2. per la sezione singola, scrivi un punto per riga nel formato `x, z`, usando il punto per i decimali; per le sezioni variabili compila invece le schede generate dal numero di sezioni inserito;
 3. inserisci da 3 a 10 punti ordinati da sinistra a destra, con ascisse non decrescenti e quote `z` assolute in **m s.l.m.**;
 4. inserisci la quota del pelo libero `H` in m s.l.m.;
 5. scegli il sistema di scabrezza **Gauckler–Strickler `K_s`** (predefinito) oppure **Manning `n`** e inserisci un coefficiente per ogni segmento, nello stesso ordine; cambiando sistema, i valori vengono convertiti automaticamente e il loro numero deve essere pari al numero di punti meno uno;
-6. per il moto uniforme inserisci la cadente di attrito `S_f` in m/m e premi **Calcola sezione**; per il moto variato compila i dati del profilo e premi **Calcola profilo**.
+6. per il moto uniforme inserisci la **pendenza del tratto `i₀`** in m/m, che in questo calcolo coincide con la cadente di attrito `S_f`, e premi **Calcola sezione**; per il moto variato compila i dati del profilo e premi **Calcola profilo**.
 
 I coefficienti di scabrezza, la cadente e gli altri valori iniziali sono **valori didattici modificabili**, non valori impostati per un caso reale.
 
@@ -48,7 +48,7 @@ Valori iniziali:
 H = 2.5 m s.l.m.
 K_s = 28.57142857142857, 40, 28.57142857142857 m^(1/3)/s
 n corrispondenti = 0.035, 0.025, 0.035 s/m^(1/3)
-S_f = 0.0005 m/m
+i₀ = S_f = 0.0005 m/m
 ```
 
 Con questi dati la maschera deve mostrare:
@@ -79,7 +79,7 @@ La conversione in `n_i` viene fatta prima di Einstein–Banks; non si calcola un
 
 Le porzioni asciutte hanno perimetro bagnato nullo e non contribuiscono a `n_eq`. Se l'intera sezione è asciutta, la maschera mostra `Q = 0` e `V = 0`.
 
-## Profilo di rigurgito
+## Profilo subcritico di rigurgito
 
 Il menu **Tipo di calcolo** separa la verifica a moto uniforme dalle due modalità di moto permanente variato: **canale prismatico** e **sezioni variabili lungo il canale**. In entrambe le modalità di profilo, le progressive di calcolo crescono **da valle verso monte** e il livello assegnato a valle è la condizione al contorno.
 
@@ -182,12 +182,49 @@ L'errore massimo sul bilancio dell'energia è inferiore a `3e-08 m`.
 
 Il disegno longitudinale usa **scale orizzontale e verticale diverse**. La tabella e il disegno si aggiornano con **Calcola profilo**.
 
-Limiti comuni alle due modalità:
+## Profilo supercritico
 
-- sono calcolati soltanto profili subcritici con un unico livello critico;
-- non sono incluse perdite localizzate, urti, opere idrauliche ed esondazioni;
-- se il profilo diventa critico o richiede un livello oltre la sommità, il programma si interrompe con un messaggio invece di forzare una soluzione;
-- il calcolo è effettuato soltanto nelle sezioni inserite; non vengono interpolate sezioni aggiuntive.
+Seleziona **Regime del profilo → Supercritico – condizione a monte** e assegna la **quota del pelo libero a monte**. Il calcolo parte dalla progressiva massima e procede **da monte verso valle**; tabella e disegno restano invece rappresentati da monte a valle, da sinistra a destra. La modalità è disponibile sia per il canale prismatico sia per le sezioni variabili.
+
+Per ogni tratto vale lo stesso bilancio dell'energia:
+
+```text
+E_monte - E_valle = dx * (S_f,monte + S_f,valle) / 2
+E = quota pelo libero + alpha * V² / (2 g)
+```
+
+In ogni sezione deve risultare `alpha * Fr² > 1`. Se serve passare attraverso il flusso critico o un **risalto idraulico**, il programma si interrompe con un errore invece di forzare una soluzione.
+
+Esempio didattico con la sezione e i coefficienti iniziali del canale prismatico:
+
+```text
+Q = 10 m³/s
+H a monte = 25.5 m s.l.m.
+Lunghezza = 1000 m
+Numero di tratti = 20
+Pendenza del fondo i₀ = 0.025 m/m
+alpha = 1.0
+```
+
+Risultati attesi agli estremi, ordinati da monte a valle:
+
+```text
+Progressiva     1000 m    0 m
+Fondo           25.000000 0.000000 m
+Pelo libero     25.500000 0.496825 m
+Profondità      0.500000  0.496825 m
+Froude          1.522933  1.538307
+```
+
+L'errore massimo sul bilancio dell'energia è inferiore a `1.5e-08 m`.
+
+Limiti comuni alle due modalità e ai due regimi:
+
+- è richiesto un unico livello critico nella sezione;
+- non sono incluse perdite localizzate, opere idrauliche ed esondazioni;
+- il subcritico rifiuta una condizione critica o supercritica; il supercritico rifiuta una condizione critica o subcritica e ogni soluzione che richieda un risalto;
+- se il pelo libero supera la sommità, il programma si interrompe con un messaggio invece di forzare una soluzione;
+- per le sezioni variabili il calcolo è effettuato soltanto nelle sezioni inserite, senza interpolazioni aggiuntive.
 
 Per usare un'altra porta o evitare l'apertura automatica del browser:
 
@@ -201,7 +238,7 @@ Premi **Ctrl+C** nel terminale per chiudere l'applicazione.
 
 Dopo un calcolo del profilo riuscito, premi **Scarica relazione DOCX** oppure **Scarica relazione PDF**. Il browser scarica `relazione-profilo.docx` o `relazione-profilo.pdf` nella cartella Download; entrambi i file si riferiscono all'ultimo profilo calcolato correttamente, anche se nel frattempo sono stati modificati i campi senza ricalcolare.
 
-Le relazioni contengono i dati generali, le geometrie e i coefficienti inseriti, la tabella dei risultati ordinata da monte a valle, il metodo Standard Step e i limiti del modello. Il PDF è impaginato in formato A4 orizzontale su più pagine, con intestazioni ripetute e numerazione delle pagine.
+Le relazioni contengono i dati generali, il regime e la direzione di calcolo, le geometrie e i coefficienti inseriti, la tabella dei risultati ordinata da monte a valle, il metodo Standard Step e i limiti del modello. Il PDF è impaginato in formato A4 orizzontale su più pagine, con intestazioni ripetute e numerazione delle pagine.
 
 Nelle stampe DOCX e PDF la portata, le coordinate, le distanze, le progressive, le quote e le velocità sono riportate con **tre cifre decimali**. Le tabelle indicano l'unità di misura di ogni grandezza; per le grandezze adimensionali, come Froude, pendenze, coefficiente di energia e numero di tratti, è indicata la scritta **adim.**. I coefficienti di scabrezza conservano le cifre decimali necessarie per non perdere precisione.
 
